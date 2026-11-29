@@ -4,6 +4,7 @@ import { inlineComputedColors } from './inlineComputedStyles'
 import { toBlob, toPng } from 'html-to-image'
 import { replacePageBreaks } from '@/features/preview/splitMarkdown'
 import { normalizeTableLineBreaks } from '@/features/preview/normalizeTableLineBreaks'
+import { splitWideTables } from '@/features/preview/splitWideTables'
 import { prepareExportAssets } from './prepareExportAssets'
 import { captureCardPages } from './captureCardPages'
 import { validateCaptureSize } from './validateCaptureSize'
@@ -66,13 +67,15 @@ export async function exportMarkdownToA4Pdf(
   fileName = 'document-a4.pdf',
   manualBreaks = true,
   themeClassName = '',
+  splitWideTableWidth?: number,
 ): Promise<void> {
   const A4_W = 794
   const A4_H = 1123
   const DOC_PADDING = 56
 
   // Replace card split markers with visual dividers for document layout
-  const docMarkdown = replacePageBreaks(normalizeTableLineBreaks(markdown), manualBreaks)
+  const normalized = normalizeTableLineBreaks(markdown)
+  const docMarkdown = replacePageBreaks(splitWideTableWidth ? splitWideTables(normalized, splitWideTableWidth) : normalized, manualBreaks)
 
   // ── render container ─────────────────────────────────────────────────────
   // Wrap the capture container in a zero-size fixed wrapper so the user never
@@ -139,10 +142,10 @@ export async function exportMarkdownToA4Pdf(
     throw new Error('文档渲染失败，内容高度为 0')
   }
   validateCaptureSize(A4_W, fullHeight, pixelRatio)
-  // 逐行测量文字；表格以表头和数据行为单位，其他富内容保持整体。
+  // 表头和富内容保持整体；表格正文逐行测量，允许长数据行跨页。
   const rootTop = container.getBoundingClientRect().top
   const intervals: { top: number; bottom: number }[] = []
-  const atomic = 'img, pre, thead, tr, svg, [data-diagram-state]'
+  const atomic = 'img, pre, thead, svg, [data-diagram-state]'
   for (const el of container.querySelectorAll(atomic)) {
     if (el.parentElement?.closest(atomic)) continue
     const rect = el.getBoundingClientRect()

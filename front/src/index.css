@@ -119,7 +119,20 @@
     background: color-mix(in srgb, var(--surface-soft) 58%, var(--card-shell));
   }
 }
-/* 全文单图模式下换行代码和表格，避免水平滚动内容被导出截断。 */
+/* 表格在预览、分页测量和 A4 导出中使用一致的列宽与换行。 */
+.markdown-card-body th,
+.markdown-card-body td {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+/* 多列表格整体缩放，保留列内容并让分页测量与导出共享尺寸。 */
+.markdown-table-wide { container-type: inline-size; }
+.markdown-table-wide table {
+  width: max(100%, calc(var(--table-columns) * 70px));
+  zoom: min(1, calc(100cqw / (var(--table-columns) * 70px)));
+}
+
+/* 全文单图模式下换行代码，避免水平滚动内容被导出截断。 */
 .card-full-height .markdown-card-body {
   overflow-wrap: anywhere;
   word-break: break-word;
@@ -127,14 +140,6 @@
 .card-full-height .markdown-card-body pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.card-full-height .markdown-card-body table {
-  table-layout: fixed;
-}
-.card-full-height .markdown-card-body th,
-.card-full-height .markdown-card-body td {
-  overflow-wrap: anywhere;
-  word-break: break-word;
 }
 
 /* 新主题的标题装饰随卡片一同参与预览、分页和导出。 */

@@ -18,12 +18,70 @@ async function download(page,label){
  throw new Error(label+' 下载未完成：'+await page.evaluate(()=>[...document.querySelectorAll('[data-sonner-toast]')].map(x=>x.innerText).join(' | ')))
 }
 
+test('宽表格在分页、全文和 A4 排版中完整换行且没有内部滚动', {skip:!(url&&executablePath),timeout:90000},async()=>{
+ const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:true})
+ try{
+  const markdown='| 项目 | 长文本 | 说明 |\n| --- | --- | --- |\n| 甲 | '+('Supercalifragilisticexpialidocious'.repeat(3))+' | '+('很长的说明内容'.repeat(8))+' |'
+  for(const full of [false,true]){
+   const page=await browser.newPage();await page.setViewport({width:1600,height:1100})
+   await page.evaluateOnNewDocument(({markdown,full})=>{if(!sessionStorage.getItem('seed')){sessionStorage.setItem('seed','1');localStorage.setItem('md2card_editor_state',JSON.stringify({markdown,cardWidth:440,cardHeight:1000,lockRatio35:false,fullHeight:full,autoPagination:!full,splitMode:false,exportScale:1,logo:{dataUrl:null}}))}},{markdown,full})
+   await page.goto(url,{waitUntil:'domcontentloaded'});if(await page.$('#code')){await page.type('#code',process.env.MD2CARD_TEST_AUTH_CODE);await page.click('#login button')}
+   await page.waitForSelector('.card-export-root table');await page.waitForFunction(()=>!document.body.textContent.includes('正在自动分页'),{timeout:60000})
+   const layouts=await page.evaluate(()=>{const table=document.querySelector('.card-export-root table');const wrapper=table.parentElement;const a4=wrapper.closest('.markdown-card-body').cloneNode(true);a4.style.width='682px';document.body.appendChild(a4);const check=t=>({overflowX:getComputedStyle(t.parentElement).overflowX,overflowY:getComputedStyle(t.parentElement).overflowY,width:t.scrollWidth-t.parentElement.clientWidth,cells:[...t.querySelectorAll('th,td')].map(c=>c.scrollWidth-c.clientWidth)});const result=[check(table),check(a4.querySelector('table'))];a4.remove();return result})
+   for(const layout of layouts){assert.equal(layout.overflowX,'visible');assert.equal(layout.overflowY,'visible');assert.ok(layout.width<=1,JSON.stringify(layout));assert.ok(layout.cells.every(n=>n<=1),JSON.stringify(layout))}
+   await page.close()
+  }
+ }finally{await browser.close()}
+})
+
+test('多列表格适应窄卡片和 A4 内容宽度', {skip:!(url&&executablePath),timeout:90000},async()=>{
+ const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:true})
+ try{
+  for(const columns of [10,30]){
+   const row=(v)=>'| '+Array(columns).fill(v).join(' | ')+' |';const markdown=[row('标题'),row('---'),row('数据')].join('\n')
+   for(const full of [false,true]){
+    const page=await browser.newPage();await page.setViewport({width:1600,height:1100})
+    await page.evaluateOnNewDocument(({markdown,full})=>{if(!sessionStorage.getItem('seed')){sessionStorage.setItem('seed','1');localStorage.setItem('md2card_editor_state',JSON.stringify({markdown,cardWidth:320,cardHeight:1000,lockRatio35:false,fullHeight:full,autoPagination:!full,splitMode:false,exportScale:1,logo:{dataUrl:null}}))}},{markdown,full})
+    await page.goto(url,{waitUntil:'domcontentloaded'});if(await page.$('#code')){await page.type('#code',process.env.MD2CARD_TEST_AUTH_CODE);await page.click('#login button')}
+    await page.waitForSelector('.card-export-root table');await page.waitForFunction(()=>!document.body.textContent.includes('正在自动分页'),{timeout:60000})
+    const results=await page.evaluate(()=>{const table=document.querySelector('.card-export-root table');const clone=table.closest('.markdown-card-body').cloneNode(true);clone.style.width='682px';document.body.appendChild(clone);const sizes=t=>({width:t.getBoundingClientRect().width,available:t.parentElement.getBoundingClientRect().width,cells:t.querySelectorAll('td').length,bodyOverflow:t.closest('.markdown-card-body').scrollWidth-t.closest('.markdown-card-body').clientWidth});const result=[sizes(table),sizes(clone.querySelector('table'))];clone.remove();return result})
+    for(const result of results){assert.equal(result.cells,columns);assert.ok(result.width<=result.available+1,JSON.stringify(result));assert.ok(result.bodyOverflow<=1,JSON.stringify(result))}
+    if(full){
+     const exported=await page.evaluate(async()=>{const {exportNodeToPng}=await import('/src/export/exportPng.ts');const img=new Image();img.src=await exportNodeToPng(document.querySelector('.card-export-root'),1);await img.decode();return {width:img.naturalWidth,height:img.naturalHeight}})
+     assert.equal(exported.width,320);assert.ok(exported.height>0)
+    }
+    await page.close()
+   }
+  }
+ }finally{await browser.close()}
+})
+
+test('拆分宽表开关同时作用于预览、分页、A4，且保留编辑器原文', {skip:!(url&&executablePath),timeout:120000},async()=>{
+ const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:true})
+ try{
+  const source='| 名称 | A | B | C | D | E |\n| --- | --- | --- | --- | --- | --- |\n| 第一行 | 甲 | 乙 | 丙 | 丁 | 戊 |'
+  const page=await open(browser,source,1000)
+  await page.waitForSelector('#split-wide-tables');await page.evaluate(()=>document.querySelector('#split-wide-tables').click())
+  await page.waitForFunction(()=>!document.body.textContent.includes('正在自动分页')&&document.querySelectorAll('.card-export-root table').length>=2,{timeout:60000})
+  const tables=await page.$$eval('.card-export-root table',nodes=>nodes.map(table=>({headers:[...table.querySelectorAll('th')].map(node=>node.textContent),rows:[...table.querySelectorAll('tbody tr')].map(node=>node.textContent)})))
+  assert.equal(tables.length,2);assert.deepEqual(tables.map(table=>table.headers),[['名称','A','B','C'],['名称','D','E']]);assert.ok(tables.every(table=>table.rows[0].includes('第一行')))
+  await page.evaluate(()=>{window.__a4Headers=[];const observer=new MutationObserver(()=>{const tables=[...document.querySelectorAll('table')].filter(table=>!table.closest('.card-export-root'));if(tables.length)window.__a4Headers=tables.map(table=>[...table.querySelectorAll('th')].map(node=>node.textContent))});observer.observe(document.body,{childList:true,subtree:true})})
+  await download(page,'A4 文档 PDF');assert.deepEqual(await page.evaluate(()=>window.__a4Headers),[['名称','A','B','C'],['名称','D','E']])
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('md2card_editor_state')).markdown);assert.equal(saved,source)
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('md2card_editor_state')||'{}').splitWideTables===true,{timeout:10000})
+  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>!document.body.textContent.includes('正在自动分页')&&document.querySelectorAll('.card-export-root table').length===2,{timeout:60000})
+  assert.equal(await page.$eval('#split-wide-tables',node=>node.getAttribute('data-state')),'checked')
+  await page.evaluate(()=>document.querySelector('#split-wide-tables').click());await page.waitForFunction(()=>!document.body.textContent.includes('正在自动分页')&&document.querySelectorAll('.card-export-root table').length===1,{timeout:60000})
+ }finally{await browser.close()}
+})
+
 test('原文表格自动拆页，不丢行且可以导出两种 PDF', {skip:!(url&&executablePath&&sample),timeout:120000},async()=>{
  const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:true})
  try{
   const page=await open(browser,await readFile(sample,'utf8'));const info=await page.evaluate(()=>({warning:document.body.textContent.includes('该内容超出卡片'),tables:[...document.querySelectorAll('.card-export-root table')].map(t=>({heading:t.querySelector('thead')?.textContent,rows:[...t.querySelectorAll('tbody tr')].map(r=>r.textContent)}))}))
   assert.equal(info.warning,false);assert.ok(info.tables.length>1);assert.ok(info.tables.every(t=>t.heading.includes('投资标的')))
-  const rows=info.tables.flatMap(t=>t.rows);assert.equal(rows.length,4);for(const name of ['Anthropic','存储芯片','现货算力','通用机器人'])assert.equal(rows.filter(row=>row.includes(name)).length,1,name)
+  // 长行可能在卡片之间继续，四个原始项目仍须各出现一次。
+  const rows=info.tables.flatMap(t=>t.rows);assert.ok(rows.length>=4);for(const name of ['Anthropic','存储芯片','现货算力','通用机器人'])assert.equal(rows.filter(row=>row.includes(name)).length,1,name)
   const cardPdf=await download(page,'卡片 PDF');const a4Pdf=await download(page,'A4 文档 PDF');assert.ok((cardPdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length>1);assert.ok((a4Pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length>1)
  }finally{await browser.close()}
 })
@@ -44,6 +102,14 @@ test('A4 PDF 中长表格在行之间分页，不要求整表放进一页', {ski
   const rows=Array.from({length:60},(_,i)=>`| 项目${i} | 数据${i} |`).join('\n')
   const page=await open(browser,'| 项目 | 数值 |\n| --- | --- |\n'+rows,733)
   await download(page,'A4 文档 PDF')
+ }finally{await browser.close()}
+})
+
+test('A4 PDF 能将超长表格行按文字行拆到多页', {skip:!(url&&executablePath),timeout:120000},async()=>{
+ const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:true})
+ try{
+  const page=await open(browser,'| 项目 | 说明 |\n| --- | --- |\n| 项目 | '+('这是需要完整保留的长文本内容。'.repeat(500))+' |',733)
+  const pdf=await download(page,'A4 文档 PDF');assert.ok((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length>1)
  }finally{await browser.close()}
 })
 

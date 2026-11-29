@@ -14,7 +14,7 @@ export function isValidEditorPayload(value: unknown): value is Record<string, un
   const nullableString = (item: unknown) => item === null || string(item)
   if (!checkFields(value, ['markdown', 'cardThemeId', 'appTheme', 'backgroundId', 'overlayId', 'headerText', 'footerText'], string)) return false
   if (!checkFields(value, ['fgColor', 'headingColor', 'accentColor', 'pageNumberColor', 'fontFamily'], nullableString)) return false
-  if (!checkFields(value, ['lockRatio35', 'splitMode', 'autoPagination', 'fullHeight', 'splitHeadings', 'hideOverflow', 'showPageNumbers'], item => typeof item === 'boolean')) return false
+  if (!checkFields(value, ['lockRatio35', 'splitMode', 'autoPagination', 'fullHeight', 'splitHeadings', 'splitWideTables', 'hideOverflow', 'showPageNumbers'], item => typeof item === 'boolean')) return false
   if (!checkFields(value, ['cardWidth', 'cardHeight', 'fontScale', 'previewZoom', 'exportScale'], item => number(item) && (item as number) > 0)) return false
   if (!checkFields(value, ['activeCardIndex'], number)) return false
   if (Object.hasOwn(value, 'logo')) {

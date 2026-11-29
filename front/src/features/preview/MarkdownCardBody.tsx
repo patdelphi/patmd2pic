@@ -1,4 +1,5 @@
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
+import type { CSSProperties } from 'react'
 import { cn } from '@/lib/utils'
 import { markdownRemarkPlugins, markdownRehypePlugins } from './markdownPlugins'
 import { diagramFromCode } from './diagramSource'
@@ -109,14 +110,19 @@ export function MarkdownCardBody({ content, className }: Props) {
           hr: () => (
             <hr className="my-7 border-0 border-t border-[var(--hr-color)]" />
           ),
-          table: ({ ...props }) => (
-            <div className="my-3 w-full overflow-x-auto">
-              <table
-                className="w-full border-collapse border border-[var(--table-border)] text-[length:calc(0.9rem*var(--font-scale,1))]"
-                {...props}
-              />
-            </div>
-          ),
+          table: ({ node, ...props }) => {
+            const head = node?.children.find(child => child.type === 'element' && child.tagName === 'thead')
+            const row = head?.type === 'element' ? head.children.find(child => child.type === 'element' && child.tagName === 'tr') : undefined
+            const columns = row?.type === 'element' ? row.children.filter(child => child.type === 'element' && child.tagName === 'th').length : 0
+            return (
+              <div className={cn('my-3 w-full', columns >= 7 && 'markdown-table-wide')} style={{ '--table-columns': columns } as CSSProperties}>
+                <table
+                  className="w-full border-collapse border border-[var(--table-border)] text-[length:calc(0.9rem*var(--font-scale,1))]"
+                  {...props}
+                />
+              </div>
+            )
+          },
           th: ({ ...props }) => (
             <th
               className="border border-[var(--table-border)] bg-[var(--accent-soft)] px-2 py-1.5 text-left font-semibold text-[var(--card-fg)]"

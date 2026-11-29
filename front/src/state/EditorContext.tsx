@@ -66,6 +66,7 @@ export type EditorState = {
   autoPagination: boolean
   fullHeight: boolean
   splitHeadings: boolean
+  splitWideTables: boolean
   headerText: string
   footerText: string
   hideOverflow: boolean
@@ -108,6 +109,7 @@ export const initialEditorState: EditorState = {
   autoPagination: false,
   fullHeight: true,
   splitHeadings: false,
+  splitWideTables: false,
   headerText: '',
   footerText: '',
   hideOverflow: true,
@@ -146,6 +148,7 @@ export type EditorAction =
   | { type: 'setAutoPagination'; payload: boolean }
   | { type: 'setFullHeight'; payload: boolean }
   | { type: 'setSplitHeadings'; payload: boolean }
+  | { type: 'setSplitWideTables'; payload: boolean }
   | { type: 'setHeaderText'; payload: string }
   | { type: 'setFooterText'; payload: string }
   | { type: 'setHideOverflow'; payload: boolean }
@@ -217,6 +220,8 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, fullHeight: action.payload, activeCardIndex: 0 }
     case 'setSplitHeadings':
       return { ...state, splitHeadings: action.payload, activeCardIndex: 0 }
+    case 'setSplitWideTables':
+      return { ...state, splitWideTables: action.payload, activeCardIndex: 0 }
     case 'setHeaderText':
       return { ...state, headerText: action.payload.slice(0, 120) }
     case 'setFooterText':

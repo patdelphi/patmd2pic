@@ -12,6 +12,7 @@ import { findCardOverride } from '@/features/preview/cardOverrides'
 import { CardStyleControls } from '@/features/preview/CardStyleControls'
 import { normalizeTableLineBreaks } from '@/features/preview/normalizeTableLineBreaks'
 import { sameMarkdownContent } from '@/features/preview/sameMarkdownContent'
+import { splitWideTables } from '@/features/preview/splitWideTables'
 
 export function CardPreview({
   cardRefs,
@@ -32,6 +33,7 @@ export function CardPreview({
     backgroundId,
     overlayId,
     splitMode,
+    splitWideTables: shouldSplitWideTables,
     fullHeight,
     cardWidth,
     cardHeight,
@@ -54,7 +56,10 @@ export function CardPreview({
   // 编辑器正文采用防抖更新；导出前检查预览是否仍落后。
   const isPreviewStale = useCallback(() => Boolean(view && !sameMarkdownContent(view.state.doc.toString(), markdown)), [view, markdown])
 
-  const renderMarkdown = useMemo(() => normalizeTableLineBreaks(markdown), [markdown])
+  const renderMarkdown = useMemo(() => {
+    const normalized = normalizeTableLineBreaks(markdown)
+    return shouldSplitWideTables ? splitWideTables(normalized, cardWidth) : normalized
+  }, [markdown, shouldSplitWideTables, cardWidth])
   const manualSegments = useMemo(() => {
     if (fullHeight) return [replacePageBreaks(renderMarkdown, splitMode)]
     if (!splitMode) return [renderMarkdown]
@@ -74,7 +79,7 @@ export function CardPreview({
     watermark, logo, cardWidth, cardHeight, fontScale, showPageNumbers])
   const measureKey = JSON.stringify([markdown, cardThemeId, fgColor,
     headingColor, accentColor, pageNumberColor, fontFamily, headerText, footerText, watermark, logo, cardWidth,
-    cardHeight, fontScale, showPageNumbers, splitHeadings, splitMode])
+    cardHeight, fontScale, showPageNumbers, splitHeadings, splitMode, shouldSplitWideTables])
   const paginate = autoPagination && !fullHeight
   const measured = useMeasuredPages(paginate, renderMarkdown, measureProps, measureKey, splitHeadings, splitMode)
   const segments = paginate ? measured.pages.map((page) => page.content) : manualSegments

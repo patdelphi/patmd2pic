@@ -246,6 +246,7 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
         `${fileBaseName}-a4.pdf`,
         state.splitMode,
         theme.cardClassName,
+        state.splitWideTables ? state.cardWidth : undefined,
       )
     })
   }
@@ -652,6 +653,11 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
               onCheckedChange={(v) => dispatch({ type: 'setSplitMode', payload: v })}
             />
           </div>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="split-wide-tables">自动拆分宽表格</Label>
+            <Switch id="split-wide-tables" checked={state.splitWideTables} onCheckedChange={(value) => dispatch({ type: 'setSplitWideTables', payload: value })} />
+          </div>
+          {state.splitWideTables && <p className="text-xs text-(--muted-foreground)">宽表按列拆成多个表，每个表保留首列；原文不变。</p>}
           {state.splitMode && !state.fullHeight && (
             <p className="text-xs text-(--muted-foreground)">
               单独一行的{' '}
