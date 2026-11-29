@@ -1,5 +1,16 @@
+# 所有真实环境配置均不纳入版本控制；示例模板可以提交。
 .env
+.env.*
+!.env.example
+!**/.env.example
+!**/sample.env
 *.pem
+*.key
+node_modules/
+dist/
+.wrangler/
+.release-staging/
+*.log
 .DS_Store
 .venv/
 .claude/

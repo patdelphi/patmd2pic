@@ -1,6 +1,13 @@
+import { ensureFullHeightFits } from './fullHeightCapture'
 import { jsPDF } from 'jspdf'
 import { inlineComputedColors } from './inlineComputedStyles'
 import { toBlob, toPng } from 'html-to-image'
+import { replacePageBreaks } from '@/features/preview/splitMarkdown'
+import { normalizeTableLineBreaks } from '@/features/preview/normalizeTableLineBreaks'
+import { prepareExportAssets } from './prepareExportAssets'
+import { captureCardPages } from './captureCardPages'
+import { validateCaptureSize } from './validateCaptureSize'
+import { findPageCuts } from './a4PageCuts'
 
 export async function exportCardsToPdf(
   nodes: HTMLElement[],
@@ -11,27 +18,32 @@ export async function exportCardsToPdf(
 ): Promise<void> {
   if (nodes.length === 0) throw new Error('没有可导出的卡片')
 
+  const firstHeight = nodes[0]!.classList.contains('card-full-height') ? nodes[0]!.offsetHeight : cardHeight
   const pdf = new jsPDF({
-    orientation: cardWidth <= cardHeight ? 'portrait' : 'landscape',
+    orientation: cardWidth <= firstHeight ? 'portrait' : 'landscape',
     unit: 'px',
-    format: [cardWidth, cardHeight],
+    format: [cardWidth, firstHeight],
     hotfixes: ['px_scaling'],
   })
 
-  for (let i = 0; i < nodes.length; i++) {
-    const node = nodes[i]!
+  const blobs = await captureCardPages(nodes, async (node) => {
+    await prepareExportAssets(node)
+    ensureFullHeightFits(node, pixelRatio)
     const restore = inlineComputedColors(node)
-    let blob: Blob | null = null
     try {
-      blob = await toBlob(node, { pixelRatio, cacheBust: true })
+      return await toBlob(node, { pixelRatio, includeQueryParams: true })
     } finally {
       restore()
     }
-    if (!blob) continue
+  })
 
-    const dataUrl = await blobToDataUrl(blob)
-    if (i > 0) pdf.addPage([cardWidth, cardHeight])
-    pdf.addImage(dataUrl, 'PNG', 0, 0, cardWidth, cardHeight)
+  for (let i = 0; i < blobs.length; i++) {
+    const dataUrl = await blobToDataUrl(blobs[i]!)
+    // 自适应卡片可能高度不同，PDF 每页使用对应卡片的实际高度。
+    const pageHeight = nodes[i]!.classList.contains('card-full-height') ? nodes[i]!.offsetHeight : cardHeight
+    if (pageHeight > 14400) throw new Error('卡片高度超过 PDF 页面限制，请使用 PNG 导出')
+    if (i > 0) pdf.addPage([cardWidth, pageHeight], cardWidth <= pageHeight ? 'portrait' : 'landscape')
+    pdf.addImage(dataUrl, 'PNG', 0, 0, cardWidth, pageHeight)
   }
 
   pdf.save(fileName)
@@ -52,13 +64,15 @@ export async function exportMarkdownToA4Pdf(
   },
   pixelRatio = 2,
   fileName = 'document-a4.pdf',
+  manualBreaks = true,
+  themeClassName = '',
 ): Promise<void> {
   const A4_W = 794
   const A4_H = 1123
   const DOC_PADDING = 56
 
   // Replace card split markers with visual dividers for document layout
-  const docMarkdown = markdown.replace(/^===$\n?/gm, '\n---\n\n')
+  const docMarkdown = replacePageBreaks(normalizeTableLineBreaks(markdown), manualBreaks)
 
   // ── render container ─────────────────────────────────────────────────────
   // Wrap the capture container in a zero-size fixed wrapper so the user never
@@ -77,8 +91,10 @@ export async function exportMarkdownToA4Pdf(
   })
 
   const container = document.createElement('div')
+  container.className = themeClassName
   Object.assign(container.style, {
     width: `${A4_W}px`,
+    position: 'relative',
     background: themeVariables['--card-bg'] ?? '#ffffff',
     boxSizing: 'border-box',
     padding: `${DOC_PADDING}px`,
@@ -111,20 +127,35 @@ export async function exportMarkdownToA4Pdf(
   ])
 
   const root = createRoot(container)
+  try {
   // flushSync forces synchronous React render before reading layout
   flushSync(() => {
     root.render(React.createElement(MarkdownCardBody, { content: docMarkdown }))
   })
-  await document.fonts.ready
-  // Brief wait for any remaining paint / image decode
-  await new Promise(resolve => setTimeout(resolve, 100))
+  await prepareExportAssets(container)
 
   const fullHeight = container.scrollHeight
   if (fullHeight === 0) {
-    root.unmount()
-    document.body.removeChild(wrapper)
     throw new Error('文档渲染失败，内容高度为 0')
   }
+  validateCaptureSize(A4_W, fullHeight, pixelRatio)
+  // 逐行测量文字，图片、表格、代码块和图表作为整体，避免切断内容。
+  const rootTop = container.getBoundingClientRect().top
+  const intervals: { top: number; bottom: number }[] = []
+  const atomic = 'img, pre, table, svg, [data-diagram-state]'
+  for (const el of container.querySelectorAll(atomic)) {
+    if (el.parentElement?.closest(atomic)) continue
+    const rect = el.getBoundingClientRect()
+    if (rect.height) intervals.push({ top: rect.top - rootTop, bottom: rect.bottom - rootTop })
+  }
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode
+    if (!node.textContent?.trim() || node.parentElement?.closest(`${atomic}, .katex-mathml`)) continue
+    const range = document.createRange(); range.selectNodeContents(node)
+    for (const rect of range.getClientRects()) if (rect.height) intervals.push({ top: rect.top - rootTop, bottom: rect.bottom - rootTop })
+  }
+  const cuts = findPageCuts(fullHeight, A4_H, intervals)
 
   // ── capture full document as one image ───────────────────────────────────
   // Briefly expand the wrapper so html-to-image can paint the full element.
@@ -136,7 +167,7 @@ export async function exportMarkdownToA4Pdf(
   try {
     fullDataUrl = await toPng(container, {
       pixelRatio,
-      cacheBust: true,
+      includeQueryParams: true,
     })
   } finally {
     restore()
@@ -147,12 +178,11 @@ export async function exportMarkdownToA4Pdf(
   // ── slice into A4 pages using canvas ─────────────────────────────────────
   const img = new Image()
   img.src = fullDataUrl
-  await new Promise<void>(resolve => { img.onload = () => resolve() })
+  await img.decode()
 
-  const pages = Math.ceil(fullHeight / A4_H)
+  const pages = cuts.length - 1
   const physW = A4_W * pixelRatio
   const physPageH = A4_H * pixelRatio
-  const physTotalH = fullHeight * pixelRatio
 
   const pdf = new jsPDF({
     orientation: 'portrait',
@@ -166,9 +196,13 @@ export async function exportMarkdownToA4Pdf(
     canvas.width = physW
     canvas.height = physPageH
     const ctx = canvas.getContext('2d')!
-    ctx.fillStyle = themeVariables['--card-bg'] ?? '#ffffff'
-    ctx.fillRect(0, 0, physW, physPageH)
-    ctx.drawImage(img, 0, -(i * physPageH), physW, physTotalH)
+    // 使用本段末行填充剩余页空白，再按安全边界绘制内容。
+    const top = Math.round(cuts[i]! * pixelRatio)
+    const bottom = Math.min(img.naturalHeight, Math.round(cuts[i + 1]! * pixelRatio))
+    const sliceHeight = bottom - top
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, physW, physPageH)
+    ctx.drawImage(img, 0, Math.max(0, bottom - 1), img.naturalWidth, 1, 0, 0, physW, physPageH)
+    ctx.drawImage(img, 0, top, img.naturalWidth, sliceHeight, 0, 0, physW, sliceHeight)
     const pageDataUrl = canvas.toDataURL('image/png')
 
     if (i > 0) pdf.addPage([A4_W, A4_H])
@@ -178,8 +212,10 @@ export async function exportMarkdownToA4Pdf(
   pdf.save(fileName)
 
   // ── cleanup ───────────────────────────────────────────────────────────────
-  root.unmount()
-  document.body.removeChild(container)
+  } finally {
+    root.unmount()
+    wrapper.remove()
+  }
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {

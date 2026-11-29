@@ -59,11 +59,12 @@ export const CARD_THEMES: CardTheme[] = [
   {
     id: 'apple-memo',
     label: '苹果备忘录',
+    cardClassName: 'card-apple-memo',
     variables: base({
-      bg: '#fef9e7',
+      bg: '#ffffff',
       fg: '#1c1c1e',
       muted: '#6e6e73',
-      accent: '#007aff',
+      accent: '#eab632',
       accentSoft: 'rgba(0, 122, 255, 0.12)',
       quoteBg: 'rgba(0, 122, 255, 0.06)',
       quoteBorder: '#007aff',
@@ -541,6 +542,85 @@ export const CARD_THEMES: CardTheme[] = [
       headingFont: '"Comic Sans MS", "Chalkboard SE", cursive',
       bodyFont: 'system-ui, sans-serif',
     }),
+  },
+  // 瑞士网格与蓝图的视觉方向参考 MarkCard Studio，来源见 docs/theme-attribution.md。
+  {
+    id: 'swiss-grid',
+    label: '瑞士网格',
+    cardClassName: 'card-swiss-grid',
+    variables: base({
+      bg: '#ffffff', fg: '#111827', muted: '#475569', accent: '#be123c',
+      accentSoft: '#ffe4e6', quoteBg: '#f8fafc', quoteBorder: '#be123c',
+      codeBg: '#111827', codeFg: '#f8fafc', hr: '#94a3b8', tableBorder: '#64748b',
+      link: '#be123c', radius: '0px', shadow: '0 16px 32px rgba(15,23,42,0.12)',
+      headingFont: 'Helvetica, Arial, sans-serif', bodyFont: 'Helvetica, Arial, sans-serif',
+    }),
+  },
+  {
+    id: 'blueprint-grid',
+    label: '蓝图工坊',
+    cardClassName: 'card-blueprint-grid',
+    variables: base({
+      bg: '#075985', fg: '#e0f2fe', muted: '#bae6fd', accent: '#e0f2fe',
+      accentSoft: 'rgba(125,211,252,0.25)', quoteBg: 'rgba(8,47,73,0.8)', quoteBorder: '#facc15',
+      codeBg: '#082f49', codeFg: '#e0f2fe', hr: '#7dd3fc', tableBorder: '#7dd3fc',
+      link: '#ffffff', radius: '2px', shadow: '0 0 0 2px #7dd3fc, 0 18px 36px rgba(7,89,133,0.3)',
+      headingFont: 'ui-monospace, monospace', bodyFont: 'ui-monospace, monospace',
+    }),
+  },
+  // 以下主题按水彩、打字机、国风和渐变方向独立设计。
+  {
+    id: 'watercolor-wash', label: '水彩花笺', cardClassName: 'card-watercolor-wash',
+    variables: base({
+      bg: 'radial-gradient(ellipse at 8% 8%, #f7d7db 0%, transparent 46%), radial-gradient(ellipse at 96% 85%, #cde8e2 0%, transparent 48%), #fffaf5',
+      fg: '#423b43', muted: '#75656e', accent: '#ae526f', accentSoft: '#f9e4e9',
+      quoteBg: 'rgba(255,255,255,0.6)', quoteBorder: '#c77d91', codeBg: '#f5e9e9', codeFg: '#493842',
+      hr: '#d9afb9', tableBorder: '#d9afb9', link: '#98415e', radius: '12px', shadow: '0 12px 35px rgba(120,80,90,0.14)',
+      headingFont: 'Georgia, "Microsoft YaHei", serif', bodyFont: 'Georgia, "Microsoft YaHei", serif',
+    }),
+  },
+  {
+    id: 'vintage-typewriter', label: '复古打字机', cardClassName: 'card-vintage-typewriter',
+    variables: base({
+      bg: 'repeating-linear-gradient(0deg, #f5eedf 0px, #f5eedf 31px, #e9dfcc 32px)',
+      fg: '#3f342a', muted: '#796a58', accent: '#914832', accentSoft: '#eaddca',
+      quoteBg: '#eee1cf', quoteBorder: '#914832', codeBg: '#e9ddca', codeFg: '#3f342a',
+      hr: '#ad9a7e', tableBorder: '#b3a18a', link: '#803d2b', radius: '2px', shadow: '0 8px 24px rgba(70,50,30,0.18)',
+      headingFont: '"Courier New", "Microsoft YaHei", monospace', bodyFont: '"Courier New", "Microsoft YaHei", monospace',
+    }),
+  },
+  {
+    id: 'ink-paper', label: '水墨纸笺', cardClassName: 'card-ink-paper',
+    variables: base({
+      bg: '#f8efdf',
+      fg: '#403e3b', muted: '#795340', accent: '#9d1412', accentSoft: '#efe3d9',
+      quoteBg: '#eaece5', quoteBorder: '#a84434', codeBg: '#e9e8dd', codeFg: '#29332f',
+      hr: '#a8b0a3', tableBorder: '#a8b0a3', link: '#954132', radius: '2px', shadow: '0 10px 30px rgba(41,51,47,0.12)',
+      headingFont: '"Songti SC", SimSun, serif', bodyFont: '"Songti SC", SimSun, serif',
+    }),
+  },
+  {
+    id: 'dream-gradient', label: '云霞渐变', cardClassName: 'card-dream-gradient',
+    variables: base({
+      bg: 'linear-gradient(155deg, #f5f6ff 0%, #e8efff 100%)',
+      fg: '#555d70', muted: '#8795d6', accent: '#6375ff', accentSoft: 'rgba(112,68,162,0.12)',
+      quoteBg: 'rgba(255,255,255,0.55)', quoteBorder: '#9470c3', codeBg: 'rgba(255,255,255,0.55)', codeFg: '#353055',
+      hr: '#b9acd1', tableBorder: '#b9acd1', link: '#654093', radius: '18px', shadow: '0 15px 36px rgba(96,76,145,0.17)',
+      headingFont: 'system-ui, sans-serif', bodyFont: 'system-ui, sans-serif',
+    }),
+  },
+  // 参考样图的纸张、商务橙和蓝青渐变排版。
+  {
+    id: 'report-notebook', label: '汇报笔记', cardClassName: 'card-report-notebook',
+    variables: base({ bg: 'repeating-linear-gradient(to bottom, #fff 0px, #fff 31px, #e9eaed 32px)', fg: '#354e67', muted: '#788a91', accent: '#2997da', accentSoft: '#eef7ff', quoteBg: '#f5f7f9', quoteBorder: '#2997da', codeBg: '#ffffff', codeFg: '#354e67', hr: '#9accee', tableBorder: '#dce5eb', link: '#1674d1', radius: '2px', shadow: 'inset 0 0 0 1px #dedede', headingFont: 'system-ui, sans-serif', bodyFont: 'system-ui, sans-serif' }),
+  },
+  {
+    id: 'orange-business', label: '活力橙', cardClassName: 'card-orange-business',
+    variables: base({ bg: '#ffffff', fg: '#4a4a4a', muted: '#777777', accent: '#ff7600', accentSoft: '#fff3eb', quoteBg: '#fff8f3', quoteBorder: '#ff7600', codeBg: '#f7f8fa', codeFg: '#44445c', hr: '#e5e7eb', tableBorder: '#ece3de', link: '#1684ed', radius: '0px', shadow: '0 8px 30px rgba(60,40,20,0.08)', headingFont: 'system-ui, sans-serif', bodyFont: 'system-ui, sans-serif' }),
+  },
+  {
+    id: 'blue-modern', label: '蓝青动感', cardClassName: 'card-blue-modern',
+    variables: base({ bg: '#ffffff', fg: '#4d5b70', muted: '#7d8ba0', accent: '#1479ff', accentSoft: '#edf4ff', quoteBg: '#f2f7fd', quoteBorder: '#1479ff', codeBg: '#f7f8fa', codeFg: '#3e4f68', hr: '#e4e8ef', tableBorder: '#dce8f8', link: '#1479ff', radius: '0px', shadow: '0 8px 30px rgba(40,75,120,0.1)', headingFont: 'system-ui, sans-serif', bodyFont: 'system-ui, sans-serif' }),
   },
 ]
 

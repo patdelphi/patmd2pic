@@ -33,13 +33,25 @@ export function insertLinesAround(
   defaultLine = '',
 ) {
   const { from, to } = getSelection(view)
-  const block = view.state.sliceDoc(from, to)
+  const start = view.state.doc.lineAt(from).from
+  const end = view.state.doc.lineAt(to > from ? to - 1 : to).to
+  const block = view.state.sliceDoc(start, end)
   const lines = block.length ? block.split('\n') : [defaultLine]
   const next = lines.map((l) => prefixEachLine + l).join('\n')
   view.dispatch({
-    changes: { from, to, insert: next },
-    selection: { anchor: from + next.length },
+    changes: { from: start, to: end, insert: next },
+    selection: { anchor: start + next.length },
   })
+  view.focus()
+}
+
+/** 将选中文字作为链接名称，选择地址占位符便于直接替换。 */
+export function insertMarkdownLink(view: EditorView) {
+  const { from, to } = getSelection(view)
+  const label = view.state.sliceDoc(from, to).replace(/([\\\[\]])/g, '\\$1')
+  const text = `[${label}](url)`
+  const start = from + label.length + 3
+  view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: start, head: start + 3 } })
   view.focus()
 }
 

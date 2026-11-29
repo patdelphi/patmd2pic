@@ -1,8 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { AuthDialog } from '@/features/auth/AuthDialog'
 import { AdSlot } from '@/components/ads/AdSlot'
 import { trackEvent } from '@/lib/analytics'
-import { useAuth } from '@/state/AuthContext'
 import './Landing.css'
 
 /* ───────── Icons ───────── */
@@ -154,9 +152,8 @@ const SampleZhongshi = () => (
 )
 
 /* ───────── Nav ───────── */
-const Nav = ({ onSignIn }: { onSignIn: () => void }) => {
+const Nav = () => {
   const [scrolled, setScrolled] = useState(false)
-  const { user, loading } = useAuth()
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8)
     window.addEventListener('scroll', onScroll, { passive: true })
@@ -177,18 +174,6 @@ const Nav = ({ onSignIn }: { onSignIn: () => void }) => {
         </div>
         <div className="nav-spacer" />
         <div className="nav-cta">
-          {!loading && (user ? (
-            <span className="btn btn-ghost btn-sm" style={{ cursor: 'default', opacity: 0.7 }}>
-              {user.name}
-            </span>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={onSignIn}>
-              登录
-            </button>
-          ))}
           <a
             href="#/app"
             className="btn btn-nav-primary btn-sm"
@@ -613,7 +598,7 @@ const Features = () => (
           <h3 className="f-h">品牌资产复用 —— 让你的卡片有"自己的样子"</h3>
           <p className="f-d" style={{ maxWidth: 560 }}>
             自定义
-            Logo、字体、主色、签名、二维码，全部存在浏览器本地。团队配置（即将上线）允许把品牌资产同步给整个内容组。
+            Logo、字体、主色、签名、二维码，全部存在浏览器本地。草稿和模板保存在当前浏览器。
           </p>
           <div
             className="f-art"
@@ -857,123 +842,6 @@ const Scenes = () => (
   </section>
 )
 
-/* ───────── Account ───────── */
-const Account = () => (
-  <section id="account" className="section section-divider">
-    <div className="container">
-      <div className="eyebrow">
-        <span className="dot" />
-        账号 / Workspace
-      </div>
-      <h2 className="section-title">
-        登录之后，<em>你的卡片有家了</em>。
-      </h2>
-      <p className="section-sub">
-        现在已经能登录、注册、本地保存草稿；接下来会陆续打开模板云端、品牌资产、团队协作。
-      </p>
-      <div className="account">
-        <div>
-          <div className="acc-list">
-            <div className="acc-item">
-              <span className="icon">✓</span>
-              <span className="label">
-                登录 / 注册<span className="sub">本地账号体系</span>
-              </span>
-              <span className="badge now">已上线</span>
-            </div>
-            <div className="acc-item">
-              <span className="icon">✓</span>
-              <span className="label">
-                草稿自动保存<span className="sub">浏览器本地</span>
-              </span>
-              <span className="badge now">已上线</span>
-            </div>
-            <div className="acc-item">
-              <span className="icon">✓</span>
-              <span className="label">
-                分享链接<span className="sub">把当前内容编码进 URL</span>
-              </span>
-              <span className="badge now">已上线</span>
-            </div>
-            <div className="acc-item">
-              <span className="icon">→</span>
-              <span className="label">
-                模板与品牌资产云同步<span className="sub">跨设备复用</span>
-              </span>
-              <span className="badge">即将</span>
-            </div>
-            <div className="acc-item">
-              <span className="icon">→</span>
-              <span className="label">
-                团队工作区<span className="sub">编辑组共享品牌库</span>
-              </span>
-              <span className="badge">规划中</span>
-            </div>
-          </div>
-        </div>
-        <div className="acc-card">
-          <div className="acc-card-head">
-            <div className="acc-avatar">墨</div>
-            <div style={{ flex: 1 }}>
-              <div className="name">墨工坊 · 内容组</div>
-              <div className="role">@inkstudio · Owner</div>
-            </div>
-            <span className="f-pill" style={{ height: 26, fontSize: 10.5 }}>
-              Pro
-            </span>
-          </div>
-          <div className="acc-stats">
-            <div className="acc-stat">
-              <div className="v">128</div>
-              <div className="l">已生成卡片</div>
-            </div>
-            <div className="acc-stat">
-              <div className="v">14</div>
-              <div className="l">草稿</div>
-            </div>
-            <div className="acc-stat">
-              <div className="v">6</div>
-              <div className="l">品牌资产</div>
-            </div>
-          </div>
-          <div className="acc-drafts">
-            <div className="acc-draft">
-              <div className="doc accent" />
-              <div className="meta">
-                <div className="t">长期主义的 6 个误解</div>
-                <div className="s">6 张 · 知识卡 · 2 分钟前</div>
-              </div>
-              <span className="f-pill" style={{ height: 22, fontSize: 10 }}>
-                编辑
-              </span>
-            </div>
-            <div className="acc-draft">
-              <div className="doc" />
-              <div className="meta">
-                <div className="t">读完《卡片笔记法》后我做了什么</div>
-                <div className="s">4 张 · 极简 · 昨天</div>
-              </div>
-              <span className="f-pill" style={{ height: 22, fontSize: 10 }}>
-                编辑
-              </span>
-            </div>
-            <div className="acc-draft">
-              <div className="doc" />
-              <div className="meta">
-                <div className="t">小红书爆款标题的 3 个套路</div>
-                <div className="s">3 张 · 小红书 · 上周</div>
-              </div>
-              <span className="f-pill" style={{ height: 22, fontSize: 10 }}>
-                编辑
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-)
-
 /* ───────── CTA + Footer ───────── */
 const CTA = () => (
   <section className="section" style={{ paddingBottom: 0 }}>
@@ -991,8 +859,7 @@ const CTA = () => (
               <span className="accent">不要</span>再为排版折腾。
             </h2>
             <p>
-              MD2Card 不收费、不上传、不锁定 ——
-              你的草稿、你的模板、你的品牌资产，全部留在你自己的浏览器里。
+              草稿保存在浏览器中；使用 AI 生成时会向所选服务商发送输入内容。
             </p>
           </div>
           <div className="cta-actions">
@@ -1097,11 +964,10 @@ const Footer = () => {
 
 /* ───────── Page ───────── */
 export default function Landing() {
-  const [authOpen, setAuthOpen] = useState(false)
 
   return (
     <div className="md2card-landing shell">
-      <Nav onSignIn={() => setAuthOpen(true)} />
+      <Nav />
       <main>
         <Hero />
         <TemplateStrip />
@@ -1113,15 +979,9 @@ export default function Landing() {
         </section>
         <Workflow />
         <Scenes />
-        <Account />
         <CTA />
       </main>
       <Footer />
-      <AuthDialog
-        open={authOpen}
-        defaultMode="signin"
-        onOpenChange={setAuthOpen}
-      />
     </div>
   )
 }

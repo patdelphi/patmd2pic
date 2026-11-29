@@ -40,6 +40,7 @@ export function CardLogo({ config }: Props) {
       src={config.dataUrl}
       alt=""
       aria-hidden
+      data-card-bounds
       className="pointer-events-none absolute z-20 select-none"
       style={style}
       crossOrigin="anonymous"

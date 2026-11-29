@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, BookOpen, Check, Cloud, Eye, FileEdit, Home, Loader2, Moon, RotateCcw, Settings2, Share2, Sun } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { BookOpen, Check, Eye, FileEdit, Home, LogOut, Moon, RotateCcw, Settings2, Sun } from 'lucide-react'
 import { useMediaQuery } from '@/lib/useMediaQuery'
-import { toast, Toaster } from 'sonner'
+import { Toaster, toast } from 'sonner'
+import { saveAs } from 'file-saver'
 import { BrandMark } from '@/components/BrandMark'
 import {
   EditorProvider,
   EditorViewBridge,
   useEditor,
+  useEditorViewBridge,
 } from '@/state/EditorContext'
 import { MarkdownEditor } from '@/features/editor/MarkdownEditor'
 import { CardPreview } from '@/features/preview/CardPreview'
@@ -14,13 +16,9 @@ import { BottomPanel } from '@/features/settings/BottomPanel'
 import { DocsPage } from '@/pages/DocsPage'
 import Landing from '@/pages/Landing/Landing'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
-import { encodeShareUrl } from '@/lib/shareUrl'
 import { cn } from '@/lib/utils'
-import { trackEvent, trackPageView } from '@/lib/analytics'
-import { AuthProvider, useAuth } from '@/state/AuthContext'
-import { AuthDialog } from '@/features/auth/AuthDialog'
-import { UserMenu } from '@/features/auth/UserMenu'
-import { WorkspaceSyncProvider, useWorkspaceSync } from '@/state/WorkspaceSync'
+import { trackPageView } from '@/lib/analytics'
+import { requireLocalSession } from '@/state/localSession'
 import {
   Dialog,
   DialogContent,
@@ -41,45 +39,8 @@ function useHash() {
 }
 
 function SaveIndicator() {
-  const { user } = useAuth()
-  const { savedAt } = useEditor()
-  const { syncStatus } = useWorkspaceSync()
-
-  if (user) {
-    if (syncStatus === 'loading') {
-      return (
-        <span className="hidden items-center gap-1 text-xs text-(--muted-foreground) sm:flex">
-          <Loader2 className="size-3 animate-spin" />
-          加载云端…
-        </span>
-      )
-    }
-    if (syncStatus === 'syncing') {
-      return (
-        <span className="hidden items-center gap-1 text-xs text-(--muted-foreground) sm:flex">
-          <Loader2 className="size-3 animate-spin" />
-          同步中…
-        </span>
-      )
-    }
-    if (syncStatus === 'synced') {
-      return (
-        <span className="hidden items-center gap-1 text-xs text-(--muted-foreground) sm:flex">
-          <Cloud className="size-3 text-green-500" />
-          已同步
-        </span>
-      )
-    }
-    if (syncStatus === 'error') {
-      return (
-        <span className="hidden items-center gap-1 text-xs text-red-400 sm:flex">
-          <AlertCircle className="size-3" />
-          同步失败
-        </span>
-      )
-    }
-    return null
-  }
+  const { savedAt, corruptDraft } = useEditor()
+  if (corruptDraft !== null) return null
 
   if (!savedAt) return null
   return (
@@ -87,6 +48,20 @@ function SaveIndicator() {
       <Check className="size-3 text-green-500" />
       已自动保存
     </span>
+  )
+}
+
+function CorruptDraftWarning() {
+  const { corruptDraft } = useEditor()
+  if (corruptDraft === null) return null
+  return (
+    <div role="alert" className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 text-xs text-amber-600">
+      <span>本地草稿无法读取，自动保存已暂停。可下载备份后使用重置恢复。</span>
+      <button type="button" className="underline" onClick={() => {
+        const backup = `\uFEFF${JSON.stringify({ raw: corruptDraft }, null, 2).replace(/\n/g, '\r\n')}`
+        saveAs(new Blob([backup], { type: 'application/json;charset=utf-8' }), 'md2card-draft-backup.json')
+      }}>下载原始草稿</button>
+    </div>
   )
 }
 
@@ -102,23 +77,22 @@ function useDocumentTitle() {
 type MobileTab = 'editor' | 'preview' | 'settings'
 
 function AppLayout() {
+  // 编辑器只滚动内部面板，防止页面滚动条改变整个工作区宽度。
+  useLayoutEffect(() => {
+    document.documentElement.classList.add('editor-workspace')
+    return () => document.documentElement.classList.remove('editor-workspace')
+  }, [])
   useDocumentTitle()
-  const { state, dispatch, resetToDefault } = useEditor()
+  const { state, dispatch, resetToDefault, corruptDraft } = useEditor()
+  const { view } = useEditorViewBridge()
   const cardRefs = useRef<(HTMLDivElement | null)[]>([])
-  const [dialog, setDialog] = useState<'share' | 'reset' | null>(null)
-  const [authOpen, setAuthOpen] = useState(false)
+  const { autoPagination, splitHeadings } = state
+  const setAutoPagination = (value: boolean) => dispatch({ type: 'setAutoPagination', payload: value })
+  const setSplitHeadings = (value: boolean) => dispatch({ type: 'setSplitHeadings', payload: value })
+  const [paginationStatus, setPaginationStatus] = useState({ pending: false, count: 0, error: false, oversize: false })
+  const [dialog, setDialog] = useState<'reset' | null>(null)
   const isMobile = useMediaQuery('(max-width: 767px)')
   const [mobileTab, setMobileTab] = useState<MobileTab>('editor')
-
-  function handleShareConfirm() {
-    setDialog(null)
-    const url = encodeShareUrl(state)
-    trackEvent('share_link_created')
-    navigator.clipboard.writeText(url).then(
-      () => toast.success('分享链接已复制'),
-      () => toast.error('复制失败，请手动复制地址栏链接'),
-    )
-  }
 
   function handleResetConfirm() {
     setDialog(null)
@@ -177,6 +151,19 @@ function AppLayout() {
                 <Moon className="size-3.5" />
               )}
             </button>
+            <button type="button" title="退出授权登录" aria-label="退出授权登录" onClick={() => {
+              void (async () => {
+                try {
+                  // 退出前保存编辑器中尚未进入防抖队列的正文。
+                  if (corruptDraft === null) localStorage.setItem('md2card_editor_state', JSON.stringify({ ...state, markdown: view?.state.doc.toString() ?? state.markdown }))
+                  const response = await fetch('/api/local-auth/logout', { method: 'POST', credentials: 'same-origin' })
+                  if (!response.ok) throw new Error('退出失败')
+                  window.location.reload()
+                } catch (error) { toast.error(error instanceof Error ? error.message : '退出失败') }
+              })()
+            }} className="inline-flex size-8 items-center justify-center rounded-md border border-(--border) bg-(--card-shell)/70 text-(--muted-foreground)">
+              <LogOut className="size-3.5" />
+            </button>
             <button
               type="button"
               title="恢复默认设置（清除已保存的草稿和配置）"
@@ -185,36 +172,35 @@ function AppLayout() {
               <RotateCcw className="size-3.5" />
               <span className="hidden sm:inline">重置</span>
             </button>
-            <button
-              type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-(--accent-ui)/25 bg-(--accent-ui)/10 px-3 text-sm font-medium text-(--accent-ui) transition-colors hover:bg-(--accent-ui)/15"
-              onClick={() => setDialog('share')}>
-              <Share2 className="size-3.5" />
-              <span className="hidden sm:inline">分享</span>
-            </button>
-            <UserMenu onSignIn={() => setAuthOpen(true)} />
+
           </div>
         </div>
       </header>
+      <CorruptDraftWarning />
 
-      <main className="flex min-h-0 flex-1 flex-col gap-3 bg-[radial-gradient(circle_at_18%_8%,rgba(255,92,40,0.06),transparent_34%),radial-gradient(circle_at_82%_92%,rgba(232,179,58,0.05),transparent_42%)] p-3 md:flex-row md:gap-4 md:p-5">
+      <main className="flex min-h-0 flex-1 flex-col gap-3 bg-[radial-gradient(circle_at_18%_8%,rgba(255,92,40,0.06),transparent_34%),radial-gradient(circle_at_82%_92%,rgba(232,179,58,0.05),transparent_42%)] p-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_340px] md:gap-4 md:p-5">
         {isMobile ? (
           <>
             <div className={cn('flex min-h-0 flex-1', mobileTab === 'editor' ? '' : 'hidden')}>
               <MarkdownEditor />
             </div>
-            <div className={cn('flex min-h-0 flex-1', mobileTab === 'preview' ? '' : 'hidden')}>
-              <CardPreview cardRefs={cardRefs} />
+            <div
+              className={cn('flex min-h-0 flex-1', mobileTab !== 'preview' && 'pointer-events-none fixed top-0 h-dvh w-full')}
+              style={mobileTab !== 'preview' ? { left: '-100000px' } : undefined}
+              aria-hidden={mobileTab !== 'preview'}
+              inert={mobileTab !== 'preview'}
+            >
+              <CardPreview cardRefs={cardRefs} autoPagination={autoPagination} splitHeadings={splitHeadings} onPaginationStatus={setPaginationStatus} />
             </div>
             <div className={cn('flex min-h-0 flex-1', mobileTab === 'settings' ? '' : 'hidden')}>
-              <BottomPanel cardRefs={cardRefs} />
+              <BottomPanel cardRefs={cardRefs} autoPagination={autoPagination} setAutoPagination={setAutoPagination} splitHeadings={splitHeadings} setSplitHeadings={setSplitHeadings} paginationStatus={paginationStatus} />
             </div>
           </>
         ) : (
           <>
             <MarkdownEditor />
-            <CardPreview cardRefs={cardRefs} />
-            <BottomPanel cardRefs={cardRefs} />
+            <CardPreview cardRefs={cardRefs} autoPagination={autoPagination} splitHeadings={splitHeadings} onPaginationStatus={setPaginationStatus} />
+            <BottomPanel cardRefs={cardRefs} autoPagination={autoPagination} setAutoPagination={setAutoPagination} splitHeadings={splitHeadings} setSplitHeadings={setSplitHeadings} paginationStatus={paginationStatus} />
           </>
         )}
       </main>
@@ -249,27 +235,6 @@ function AppLayout() {
       )}
 
       <Dialog
-        open={dialog === 'share'}
-        onOpenChange={(open) => !open && setDialog(null)}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>确认生成分享链接</DialogTitle>
-            <DialogDescription className="pt-1">
-              分享链接包含当前卡片的全部内容和样式设置，任何拿到链接的人都可以查看。确认要生成吗？
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" size="sm" onClick={() => setDialog(null)}>
-              取消
-            </Button>
-            <Button size="sm" onClick={handleShareConfirm}>
-              生成并复制
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
         open={dialog === 'reset'}
         onOpenChange={(open) => !open && setDialog(null)}>
         <DialogContent className="max-w-sm">
@@ -290,11 +255,6 @@ function AppLayout() {
         </DialogContent>
       </Dialog>
 
-      <AuthDialog
-        open={authOpen}
-        defaultMode="signin"
-        onOpenChange={setAuthOpen}
-      />
     </div>
   )
 }
@@ -317,16 +277,14 @@ function AppRouter() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
+      <SessionGuard>
         <EditorProvider>
-          <WorkspaceSyncProvider>
-            <EditorViewBridge>
-              <AppRouter />
-              <AppToaster />
-            </EditorViewBridge>
-          </WorkspaceSyncProvider>
+          <EditorViewBridge>
+            <AppRouter />
+            <AppToaster />
+          </EditorViewBridge>
         </EditorProvider>
-      </AuthProvider>
+      </SessionGuard>
     </ErrorBoundary>
   )
 }
@@ -334,4 +292,27 @@ export default function App() {
 function AppToaster() {
   const { state } = useEditor()
   return <Toaster theme={state.appTheme} richColors position="bottom-right" />
+}
+
+// 会话失效时锁住现有界面，保留未保存的编辑状态。
+function SessionGuard({ children }: { children: ReactNode }) {
+  const [locked, setLocked] = useState(false)
+  useEffect(() => {
+    let active = true
+    const lock = () => { if (active) setLocked(true) }
+    const check = () => { if (document.visibilityState === 'visible') void requireLocalSession().catch(lock) }
+    window.addEventListener('md2card-session-expired', lock)
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    const timer = window.setInterval(check, 15000)
+    check()
+    return () => { active = false; clearInterval(timer); window.removeEventListener('md2card-session-expired', lock); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
+  }, [])
+  return <>
+    <div style={{ display: 'contents' }} inert={locked} aria-hidden={locked}>{children}</div>
+    {locked && <div role="alert" className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-(--background) p-6 text-center text-(--foreground)">
+      <p>授权已失效或本地服务不可用，请重新登录。</p>
+      <button type="button" className="rounded border px-4 py-2" onClick={() => window.location.reload()}>重新登录</button>
+    </div>}
+  </>
 }

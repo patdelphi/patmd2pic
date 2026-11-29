@@ -28,7 +28,7 @@ export const FONT_PRESETS: FontPreset[] = [
     label: '圆体',
     sample: '圆',
     fontFamily:
-      '"Hiragino Rounded Gothic Pro", "PingFang SC", system-ui, sans-serif',
+      '"YouYuan", "幼圆", "STYuanti", "Hiragino Maru Gothic ProN", "PingFang SC", system-ui, sans-serif',
   },
   {
     id: 'mono',

@@ -12,7 +12,7 @@ const TOC = [
   { id: 'splitting', label: '卡片分页' },
   { id: 'export',    label: '导出格式' },
   { id: 'images',    label: '图片处理' },
-  { id: 'saving',    label: '分享与保存' },
+  { id: 'saving',    label: '本地保存' },
   { id: 'markdown',  label: 'Markdown 速查' },
   { id: 'ai',        label: 'AI 生成' },
 ] as const
@@ -391,6 +391,9 @@ export function DocsPage() {
                 需要在控制面板「布局与排版」中开启
                 <strong className="font-semibold text-(--foreground)">「横线拆分多卡片」</strong>。
               </p>
+              <p className="text-sm leading-relaxed text-(--muted-foreground)">
+                也可开启「按卡片高度自动分页」，或选择「全文自适应高度（单张图片）」将正文显示为一张自动增高的图片。浏览器画布超限时请降低分辨率或拆分内容。
+              </p>
               <div className="app-panel overflow-hidden">
                 <div className="app-panel-titlebar border-b border-(--border) px-4 py-2 text-[11px] font-semibold uppercase tracking-widest text-(--muted-foreground)">
                   示例
@@ -414,19 +417,24 @@ export function DocsPage() {
                   desc="单张直接下载，多张自动打包为 ZIP。支持 1×（普通）/ 2×（推荐）/ 3×（高清）三档分辨率。"
                 />
                 <ExportCard
+                  format="JPG / 长 PNG"
+                  badge="图片"
+                  desc="JPG 多张打包下载，透明部分使用白底；长 PNG 将多张卡片按顺序拼接，过大时需要降低分辨率或拆分。"
+                />
+                <ExportCard
                   format="卡片 PDF"
                   badge="每页一张"
                   desc="每张卡片占一整页，页面尺寸与卡片相同，适合发送预览或作幻灯片。"
                 />
                 <ExportCard
                   format="A4 PDF"
-                  badge="两列排版"
-                  desc="卡片自动缩放为两列排布在 A4 纸上，多张自动分页，适合打印学习资料或归档。"
+                  badge="文档排版"
+                  desc="按文档宽度渲染正文并切分为 A4 页面，适合打印或归档。"
                 />
                 <ExportCard
                   format="SVG"
                   badge="矢量格式"
-                  desc="无限缩放不失真。单张直接下载，多张打包为 ZIP。"
+                  desc="单张直接下载，多张打包为 ZIP；内嵌的位图仍有原始分辨率，显示效果受查看器支持情况影响。"
                 />
                 <ExportCard
                   format=".md"
@@ -440,12 +448,12 @@ export function DocsPage() {
             <Section id="images" title="图片处理">
               <BulletCard items={[
                 {
-                  title: '粘贴图片',
-                  body: <>直接将截图粘贴到编辑器，会自动转为 Base64 数据嵌入文档。图片超过 500&nbsp;KB 时会出现体积提示。</>,
+                  title: '本地图片',
+                  body: <>通过工具栏选择图片或直接粘贴截图，图片会以数据地址嵌入文档。导入文档的普通相对图片路径可通过选择图片目录匹配；复杂路径需手动检查。选择图片时可开启压缩。</>,
                 },
                 {
                   title: '外链图片与跨域',
-                  body: <>使用其他网站的图片链接时，导出时该图片可能因浏览器跨域限制显示为空白。建议先将图片上传至图床（如七牛云、阿里云 OSS），再使用图床提供的稳定链接。</>,
+                  body: <>使用远程图片时，图片服务器须允许浏览器跨域读取；读取失败时导出会提示更换图片。</>,
                 },
                 {
                   title: '插入语法',
@@ -454,16 +462,12 @@ export function DocsPage() {
               ]} />
             </Section>
 
-            {/* ── 分享与保存 ── */}
-            <Section id="saving" title="分享与保存">
+            {/* ── 本地保存 ── */}
+            <Section id="saving" title="本地保存">
               <BulletCard items={[
                 {
                   title: '自动保存',
                   body: '内容和配置每隔约 1.5 秒自动保存到浏览器本地存储（localStorage），刷新或重新打开标签页后仍保留。',
-                },
-                {
-                  title: '分享链接',
-                  body: '点击顶栏「分享」按钮，生成包含全部内容和样式的 URL 并复制到剪贴板。对方打开链接即可看到完整卡片，无需登录。注意：链接包含完整内容，请勿分享敏感信息。',
                 },
                 {
                   title: '重置',
@@ -487,6 +491,9 @@ export function DocsPage() {
                   { syntax: '*文字*',    result: '斜体' },
                   { syntax: '~~文字~~',  result: '删除线' },
                   { syntax: '`代码`',    result: '行内代码' },
+                  { syntax: '$x^2$',    result: '行内公式；独立的 $$ 行包围块公式' },
+                  { syntax: '```mermaid', result: 'Mermaid 流程图代码围栏' },
+                  { syntax: '```echarts', result: 'ECharts JSON 配置代码围栏' },
                   { syntax: '> 文字',    result: '引用块' },
                   { syntax: '- 文字',    result: '无序列表' },
                   { syntax: '1. 文字',   result: '有序列表' },
@@ -511,48 +518,12 @@ export function DocsPage() {
             <Section id="ai" title="AI 生成">
               <p className="text-sm leading-relaxed text-(--muted-foreground)">
                 点击编辑器工具栏的 <strong className="text-(--foreground)">AI 生成</strong> 按钮，
-                输入主题或问题，可自动生成结构化的双语图文卡片内容并填入编辑器。
-                目前有两种调用方式：
+                输入主题或问题，可生成内容并预览，再选择替换正文或追加。
+                密钥由本机服务读取环境配置。
               </p>
 
-              <div className="app-panel overflow-hidden">
-                <div className="app-panel-titlebar border-b border-(--border) px-4 py-2 text-[11px] font-semibold uppercase tracking-widest text-(--muted-foreground)">
-                  API Key 模式（推荐）
-                </div>
-                <div className="px-4 py-3 text-sm leading-relaxed text-(--muted-foreground)">
-                  <p>在弹窗中填入 Anthropic API Key 即可使用，无需任何本地环境。</p>
-                  <ol className="mt-2 space-y-1 pl-4 list-decimal">
-                    <li>前往 <Code>console.anthropic.com/settings/keys</Code> 创建 API Key</li>
-                    <li>在 AI 生成弹窗「API Key」标签页填入密钥</li>
-                    <li>选择模型，输入主题，点击生成即可</li>
-                  </ol>
-                  <p className="mt-2 text-xs">Key 仅保存在本地浏览器，不会上传到任何服务器。</p>
-                </div>
-              </div>
-
-              <div className="overflow-hidden rounded-md border border-amber-500/25 bg-(--card-shell) shadow-[var(--shadow-panel)]">
-                <div className="border-b border-amber-500/25 bg-amber-500/8 px-4 py-2 text-[11px] font-semibold uppercase tracking-widest text-amber-600 dark:text-amber-400">
-                  本地 Claude Code 模式（需开发环境）
-                </div>
-                <div className="px-4 py-3 text-sm leading-relaxed text-(--muted-foreground)">
-                  <p>复用本机已登录的 Claude Code 鉴权，无需额外 API Key，但需要完整的本地开发环境。</p>
-                  <div className="mt-2 rounded-md border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-                    ⚠️ 如果您不熟悉命令行操作，建议使用 API Key 模式。
-                  </div>
-                  <p className="mt-3 font-medium text-(--foreground)">前置条件：</p>
-                  <ol className="mt-1 space-y-1 pl-4 list-decimal">
-                    <li>已安装 <Code>Node.js</Code> 和 <Code>npm</Code></li>
-                    <li>已克隆并运行本项目源码（<Code>npm install</Code> 完成）</li>
-                    <li>已在本机安装并登录 <Code>Claude Code</Code>（<Code>claude</Code> 命令可用）</li>
-                  </ol>
-                  <p className="mt-3 font-medium text-(--foreground)">启动代理服务：</p>
-                  <pre className="mt-1 overflow-x-auto rounded-md bg-(--background) px-3 py-2 font-mono text-xs text-(--foreground)">
-                    {'# 在项目根目录另开一个终端\nnpm run proxy'}
-                  </pre>
-                  <p className="mt-2 text-xs">
-                    代理启动后，AI 生成弹窗中会显示「代理运行中」，即可正常使用。
-                  </p>
-                </div>
+              <div className="app-panel px-4 py-3 text-sm leading-relaxed text-(--muted-foreground)">
+                将 <Code>front/sample.env</Code> 复制为 <Code>front/.env</Code>，填写所需服务商密钥，然后重启本地服务。密钥不应以 <Code>VITE_</Code> 开头，也不要提交到 Git。生成时正文与提示词会发送给所选服务商。
               </div>
             </Section>
 

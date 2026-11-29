@@ -132,9 +132,7 @@ export function detectTemplateId(prompt: string): string {
 // ── Generate options ──────────────────────────────────────────────────────────
 
 export type GenerateOptions = {
-  mode: GenerateMode
   provider: Provider
-  apiKey?: string
   systemPrompt: string
   question: string
   model?: string
@@ -142,98 +140,29 @@ export type GenerateOptions = {
 
 // ── API call implementations ──────────────────────────────────────────────────
 
-async function callAnthropic(opts: GenerateOptions): Promise<string> {
-  const response = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': opts.apiKey!,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: opts.model ?? 'claude-haiku-4-5-20251001',
-      max_tokens: 4096,
-      system: opts.systemPrompt,
-      messages: [{ role: 'user', content: opts.question }],
-    }),
-  })
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    const msg = (err as { error?: { message?: string } })?.error?.message ?? `HTTP ${response.status}`
-    throw new Error(msg)
-  }
-  const data = (await response.json()) as { content: Array<{ type: string; text: string }> }
-  return (data.content.find((b) => b.type === 'text')?.text ?? '').trim()
-}
-
-async function callOpenAICompat(opts: GenerateOptions): Promise<string> {
-  const provider = getProvider(opts.provider)
-  const model = opts.model ?? provider.models[0]!.value
-  const response = await fetch(provider.endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${opts.apiKey!}`,
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 4096,
-      messages: [
-        { role: 'system', content: opts.systemPrompt },
-        { role: 'user', content: opts.question },
-      ],
-    }),
-  })
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    const msg = (err as { error?: { message?: string } })?.error?.message ?? `HTTP ${response.status}`
-    throw new Error(msg)
-  }
-  const data = (await response.json()) as {
-    choices: Array<{ message: { content: string } }>
-  }
-  return (data.choices[0]?.message?.content ?? '').trim()
-}
-
-async function generateViaLocalProxy(opts: GenerateOptions): Promise<string> {
-  const modelAlias = opts.model?.includes('haiku')
-    ? 'haiku'
-    : opts.model?.includes('opus')
-    ? 'opus'
-    : 'sonnet'
-  const response = await fetch('/api/generate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      question: opts.question,
-      systemPrompt: opts.systemPrompt,
-      model: modelAlias,
-    }),
-  })
-  if (!response.ok) {
-    const err = await response.json().catch(() => ({}))
-    const msg = (err as { error?: string })?.error ?? `HTTP ${response.status}`
-    throw new Error(msg)
-  }
-  const data = (await response.json()) as { text: string }
-  return (data.text ?? '').trim()
-}
-
-export async function checkProxyHealth(): Promise<boolean> {
+export async function checkProxyHealth(fetcher: typeof fetch = fetch): Promise<boolean> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 3000)
   try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 3000)
-    const res = await fetch('/api/health', { signal: controller.signal })
-    clearTimeout(timer)
-    return res.ok
+    const res = await fetcher('/api/health', { signal: controller.signal })
+    if (!res.ok) return false
+    const payload = await res.json() as { ok?: unknown; service?: unknown }
+    return payload.ok === true && payload.service === 'md2card-ai-proxy'
   } catch {
     return false
+  } finally {
+    clearTimeout(timer)
   }
 }
 
 export async function generateContent(opts: GenerateOptions): Promise<string> {
-  if (opts.mode === 'local') return generateViaLocalProxy(opts)
-  if (opts.provider === 'anthropic') return callAnthropic(opts)
-  return callOpenAICompat(opts)
+  const response = await fetch('/api/ai/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: opts.provider, model: opts.model ?? getProvider(opts.provider).models[0]!.value, systemPrompt: opts.systemPrompt, question: opts.question }),
+  })
+  const data = await response.json().catch(() => ({})) as { text?: unknown; error?: unknown }
+  if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error : `AI 请求失败（HTTP ${response.status}）`)
+  if (typeof data.text !== 'string') throw new Error('AI 响应无效')
+  return data.text.trim()
 }

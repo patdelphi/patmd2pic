@@ -26,9 +26,10 @@ type Props = {
   config: WatermarkConfig
   /** Resolved fallback color (the card's accent). */
   fallbackColor: string
+  cornerOffset?: number
 }
 
-export function CardWatermark({ config, fallbackColor }: Props) {
+export function CardWatermark({ config, fallbackColor, cornerOffset = 0 }: Props) {
   if (!config.enabled) return null
   const text = config.text.trim()
   if (!text) return null
@@ -71,6 +72,8 @@ export function CardWatermark({ config, fallbackColor }: Props) {
     transform: config.rotate ? `rotate(${config.rotate}deg)` : undefined,
     transformOrigin: 'center',
     ...inset,
+    ...(config.position.endsWith('-left') ? { left: 14 + cornerOffset } : {}),
+    ...(config.position.endsWith('-right') ? { right: 14 + cornerOffset } : {}),
   }
 
   return (
@@ -78,6 +81,7 @@ export function CardWatermark({ config, fallbackColor }: Props) {
       className="pointer-events-none absolute z-10 select-none"
       style={style}
       aria-hidden
+      data-card-bounds
     >
       {text}
     </div>

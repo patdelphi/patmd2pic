@@ -1,8 +1,9 @@
-import ReactMarkdown from 'react-markdown'
-import rehypeRaw from 'rehype-raw'
-import remarkBreaks from 'remark-breaks'
-import remarkGfm from 'remark-gfm'
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown'
 import { cn } from '@/lib/utils'
+import { markdownRemarkPlugins, markdownRehypePlugins } from './markdownPlugins'
+import { diagramFromCode } from './diagramSource'
+import { RichDiagram } from './RichDiagram'
+import 'katex/dist/katex.min.css'
 
 type Props = {
   content: string
@@ -11,13 +12,13 @@ type Props = {
 
 export function MarkdownCardBody({ content, className }: Props) {
   return (
-    <div className={cn('markdown-card-body', className)}>
+    <div className={cn('markdown-card-body', className)} style={{ fontFamily: 'var(--body-font)' }}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks]}
-        rehypePlugins={[rehypeRaw]}
+        remarkPlugins={markdownRemarkPlugins}
+        rehypePlugins={markdownRehypePlugins}
         urlTransform={(url) =>
           // Allow data:image/* (pasted base64 images); keep default filtering for everything else
-          /^(https?:|mailto:|tel:|data:image\/|#|\/|\.)/.test(url) ? url : ''
+          /^data:image\//i.test(url) ? url : defaultUrlTransform(url)
         }
         components={{
           h1: ({ ...props }) => (
@@ -93,12 +94,18 @@ export function MarkdownCardBody({ content, className }: Props) {
               </code>
             )
           },
-          pre: ({ ...props }) => (
-            <pre
+          pre: ({ node, children, ...props }) => {
+            const code = node?.children.find((child) => child.type === 'element' && child.tagName === 'code')
+            const classes = code?.type === 'element' ? code.properties.className : undefined
+            const className = Array.isArray(classes) ? classes.join(' ') : String(classes ?? '')
+            const source = code?.type === 'element' ? code.children.map((child) => child.type === 'text' ? child.value : '').join('') : ''
+            const diagram = diagramFromCode(className, source)
+            if (diagram) return <RichDiagram key={`${diagram.kind}:${diagram.source}`} diagram={diagram} />
+            return <pre
               className="my-3 overflow-x-auto rounded-lg border border-[var(--table-border)] bg-[var(--code-bg)] p-3 font-mono text-[length:calc(0.85rem*var(--font-scale,1))] text-[var(--code-fg)]"
               {...props}
-            />
-          ),
+            >{children}</pre>
+          },
           hr: () => (
             <hr className="my-7 border-0 border-t border-[var(--hr-color)]" />
           ),

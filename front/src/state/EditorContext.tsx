@@ -13,47 +13,40 @@ import {
 } from 'react'
 import type { WatermarkConfig } from '@/features/preview/CardWatermark'
 import type { LogoConfig } from '@/features/preview/CardLogo'
-import { decodeShareUrl } from '@/lib/shareUrl'
+import type { CardOverride } from '@/features/preview/cardOverrides'
+import { normalizePaginationSettings } from './paginationSettings'
+import { normalizeCardMetadata } from './cardMetadata'
+import { saveDraft } from './saveDraft'
+import { isValidEditorPayload } from './validateEditorPayload'
+import { removeLegacyDefaultLogo } from './defaultLogo'
+import { normalizeFullHeight } from './fullHeightMode'
 import defaultLogoSvg from '@/assets/logo-1.svg?raw'
 
 const STORAGE_KEY = 'md2card_editor_state'
 export const STORAGE_TS_KEY = 'md2card_editor_ts'
 const AUTOSAVE_DELAY_MS = 1500
 
-function loadSavedState(): EditorState | null {
+function loadSavedState(): { state: EditorState | null; corruptRaw: string | null } {
+  let raw: string | null = null
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return null
-    return { ...initialEditorState, ...(JSON.parse(raw) as Partial<EditorState>) }
+    raw = localStorage.getItem(STORAGE_KEY)
+    if (raw === null) return { state: null, corruptRaw: null }
+    const value: unknown = JSON.parse(raw)
+    if (!isValidEditorPayload(value)) {
+      throw new Error('本地草稿格式无效')
+    }
+    const saved = value as Partial<EditorState>
+    return { state: { ...initialEditorState, ...saved, logo: removeLegacyDefaultLogo({ ...initialEditorState.logo, ...saved.logo }, DEFAULT_LOGO_DATA_URL), watermark: normalizeWatermark({ ...initialEditorState.watermark, ...saved.watermark }), ...normalizePaginationSettings(saved), ...normalizeCardMetadata(saved), fullHeight: normalizeFullHeight(saved) }, corruptRaw: null }
   } catch {
-    return null
-  }
-}
-
-function loadFromShareUrl(): EditorState | null {
-  try {
-    const payload = decodeShareUrl()
-    if (!payload) return null
-    // Strip the ?s= param from the URL without reloading
-    const url = new URL(window.location.href)
-    url.searchParams.delete('s')
-    window.history.replaceState(null, '', url.toString())
-    return { ...initialEditorState, ...(payload as Partial<EditorState>) }
-  } catch {
-    return null
+    return { state: null, corruptRaw: raw }
   }
 }
 
 export const DEFAULT_LOGO_DATA_URL = `data:image/svg+xml;utf8,${encodeURIComponent(defaultLogoSvg)}`
 
-export const MDCARD_WATERMARK_PRESET: WatermarkConfig = {
-  enabled: true,
-  text: 'power by mdcard.cn',
-  position: 'bottom-left',
-  opacity: 0.42,
-  fontSize: 12,
-  color: null,
-  rotate: 0,
+// 旧版本的站点推广水印不再显示，用户自定义水印保留。
+function normalizeWatermark(value: WatermarkConfig): WatermarkConfig {
+  return value.text === 'power by mdcard.cn' ? { ...value, enabled: false, text: '' } : value
 }
 
 export type AppThemeMode = 'light' | 'dark'
@@ -69,6 +62,11 @@ export type EditorState = {
   backgroundId: string
   overlayId: string
   splitMode: boolean
+  autoPagination: boolean
+  fullHeight: boolean
+  splitHeadings: boolean
+  headerText: string
+  footerText: string
   hideOverflow: boolean
   previewZoom: number
   showPageNumbers: boolean
@@ -87,6 +85,7 @@ export type EditorState = {
   fontFamily: string | null
   watermark: WatermarkConfig
   logo: LogoConfig
+  cardOverrides: CardOverride[]
 }
 
 const XHS_WIDTH = 440
@@ -117,7 +116,7 @@ const defaultMarkdown = `# MD2Card 使用入门
 
 ===
 
-# 导出与分享
+# 导出卡片
 
 ## 导出格式
 
@@ -134,8 +133,7 @@ const defaultMarkdown = `# MD2Card 使用入门
 
 ---
 
-💡 **提示**：点击右上角「分享」可生成包含当前内容和样式的链接，
-方便下次继续编辑或分享给他人。`
+💡 **提示**：草稿会保存在当前浏览器，请定期导出 Markdown 备份。`
 
 export const initialEditorState: EditorState = {
   markdown: defaultMarkdown,
@@ -148,6 +146,11 @@ export const initialEditorState: EditorState = {
   backgroundId: 'none',
   overlayId: 'none',
   splitMode: true,
+  autoPagination: false,
+  fullHeight: false,
+  splitHeadings: false,
+  headerText: '',
+  footerText: '',
   hideOverflow: true,
   previewZoom: 1,
   showPageNumbers: true,
@@ -158,14 +161,15 @@ export const initialEditorState: EditorState = {
   accentColor: null,
   pageNumberColor: null,
   fontFamily: null,
-  watermark: { ...MDCARD_WATERMARK_PRESET, enabled: false },
+  watermark: { enabled: false, text: '', position: 'bottom-left', opacity: 0.42, fontSize: 12, color: null, rotate: 0 },
   logo: {
-    dataUrl: DEFAULT_LOGO_DATA_URL,
+    dataUrl: null,
     position: 'top-right',
     size: 40,
     radius: 20,
     opacity: 1,
   },
+  cardOverrides: [],
 }
 
 export type EditorAction =
@@ -180,6 +184,11 @@ export type EditorAction =
   | { type: 'setBackgroundId'; payload: string }
   | { type: 'setOverlayId'; payload: string }
   | { type: 'setSplitMode'; payload: boolean }
+  | { type: 'setAutoPagination'; payload: boolean }
+  | { type: 'setFullHeight'; payload: boolean }
+  | { type: 'setSplitHeadings'; payload: boolean }
+  | { type: 'setHeaderText'; payload: string }
+  | { type: 'setFooterText'; payload: string }
   | { type: 'setHideOverflow'; payload: boolean }
   | { type: 'setPreviewZoom'; payload: number }
   | { type: 'setShowPageNumbers'; payload: boolean }
@@ -193,6 +202,7 @@ export type EditorAction =
   | { type: 'resetCardColors' }
   | { type: 'patchWatermark'; payload: Partial<WatermarkConfig> }
   | { type: 'patchLogo'; payload: Partial<LogoConfig> }
+  | { type: 'setCardOverrides'; payload: CardOverride[] }
   | { type: 'applyXhsPreset' }
   | { type: 'applySquarePreset' }
   | { type: 'applyStoryPreset' }
@@ -201,7 +211,7 @@ export type EditorAction =
 function reducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case 'loadCloud':
-      return { ...initialEditorState, ...state, ...action.payload, activeCardIndex: 0 }
+      return { ...initialEditorState, ...state, ...action.payload, logo: removeLegacyDefaultLogo({ ...state.logo, ...action.payload.logo }, DEFAULT_LOGO_DATA_URL), watermark: normalizeWatermark({ ...state.watermark, ...action.payload.watermark }), ...normalizePaginationSettings(action.payload), ...normalizeCardMetadata(action.payload), fullHeight: normalizeFullHeight(action.payload), activeCardIndex: 0 }
     case 'setMarkdown':
       return { ...state, markdown: action.payload }
     case 'setCardThemeId':
@@ -242,6 +252,16 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, overlayId: action.payload }
     case 'setSplitMode':
       return { ...state, splitMode: action.payload, activeCardIndex: 0 }
+    case 'setAutoPagination':
+      return { ...state, autoPagination: action.payload, activeCardIndex: 0 }
+    case 'setFullHeight':
+      return { ...state, fullHeight: action.payload, activeCardIndex: 0 }
+    case 'setSplitHeadings':
+      return { ...state, splitHeadings: action.payload, activeCardIndex: 0 }
+    case 'setHeaderText':
+      return { ...state, headerText: action.payload.slice(0, 120) }
+    case 'setFooterText':
+      return { ...state, footerText: action.payload.slice(0, 120) }
     case 'setHideOverflow':
       return { ...state, hideOverflow: action.payload }
     case 'setPreviewZoom':
@@ -283,6 +303,8 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
         ...state,
         logo: { ...state.logo, ...action.payload },
       }
+    case 'setCardOverrides':
+      return { ...state, cardOverrides: action.payload }
     case 'applyXhsPreset':
       return { ...state, cardWidth: XHS_WIDTH, cardHeight: XHS_HEIGHT, lockRatio35: true }
     case 'applySquarePreset':
@@ -301,27 +323,40 @@ type EditorContextValue = {
   dispatch: Dispatch<EditorAction>
   /** Timestamp of last successful auto-save. null before first save. */
   savedAt: Date | null
+  corruptDraft: string | null
   /** Wipe localStorage and reset to factory defaults. */
   resetToDefault: () => void
+  markLocalEdit: () => void
+  getLocalEdit: () => { revision: number; timestamp: number }
 }
 
 const EditorContext = createContext<EditorContextValue | null>(null)
 
 export function EditorProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(
-    reducer,
-    undefined,
-    () => loadFromShareUrl() ?? loadSavedState() ?? initialEditorState,
-  )
+  const [initial] = useState(() => {
+    const saved = loadSavedState()
+    return { state: saved.state ?? initialEditorState, edit: { revision: 0, timestamp: 0 }, corruptRaw: saved.corruptRaw }
+  })
+  const [state, rawDispatch] = useReducer(reducer, initial.state)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
+  const [corruptDraft, setCorruptDraft] = useState(initial.corruptRaw)
+  const localEditRef = useRef(initial.edit)
+  const markLocalEdit = useCallback(() => {
+    localEditRef.current = { revision: localEditRef.current.revision + 1, timestamp: Date.now() }
+  }, [])
+  const getLocalEdit = useCallback(() => localEditRef.current, [])
+  const dispatch = useCallback<Dispatch<EditorAction>>((action) => {
+    if (action.type !== 'loadCloud' && action.type !== 'setActiveCardIndex') markLocalEdit()
+    rawDispatch(action)
+  }, [markLocalEdit])
   const timerRef = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   useEffect(() => {
+    if (corruptDraft !== null) return
     clearTimeout(timerRef.current)
     timerRef.current = setTimeout(() => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
-        localStorage.setItem(STORAGE_TS_KEY, Date.now().toString())
+        saveDraft(localStorage, STORAGE_KEY, STORAGE_TS_KEY, state, localEditRef.current.timestamp)
         setSavedAt(new Date())
       } catch (e) {
         if (e instanceof DOMException && e.name === 'QuotaExceededError') {
@@ -332,16 +367,17 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }
     }, AUTOSAVE_DELAY_MS)
     return () => clearTimeout(timerRef.current)
-  }, [state])
+  }, [state, corruptDraft])
 
   const resetToDefault = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY)
+    setCorruptDraft(null)
     dispatch({ type: 'resetToDefault' })
-  }, [])
+  }, [dispatch])
 
   const value = useMemo(
-    () => ({ state, dispatch, savedAt, resetToDefault }),
-    [resetToDefault, state, savedAt],
+    () => ({ state, dispatch, savedAt, corruptDraft, resetToDefault, markLocalEdit, getLocalEdit }),
+    [resetToDefault, state, savedAt, corruptDraft, dispatch, markLocalEdit, getLocalEdit],
   )
   return (
     <EditorContext.Provider value={value}>{children}</EditorContext.Provider>

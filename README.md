@@ -1,113 +1,79 @@
-[English](./README.en.md) | 中文
+﻿# MD2Card · 墨工坊
 
-![MD2Card](docs/screenshots/landing.jpg)
-
-# MD2Card · 墨工坊
-
-**把 Markdown 变成精美内容卡片，三步搞定。**
-
-写 Markdown → 选主题 → 导出 PNG / PDF / SVG
-
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](./LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/agnostic-ap/md2card?style=flat)](https://github.com/agnostic-ap/md2card/stargazers)
-[![GitHub Pages](https://img.shields.io/badge/Demo-GitHub%20Pages-blue)](https://agnostic-ap.github.io/md2card/)
-
-🌐 **在线体验**：[mdcard.cn](https://mdcard.cn) · [免费试用 →](https://agnostic-ap.github.io/md2card/)
+在浏览器中编辑 Markdown，调整卡片样式并导出图片或 PDF。本项目以 md2card 为基础，参考 MarkCard Studio 的部分主题与分页思路。
 
 ![编辑器截图](docs/screenshots/editor.png)
 
----
+## 功能
 
-## 功能亮点
+- 本机授权码登录；未登录无法加载编辑器或访问本地 AI 接口。
+- Markdown 实时预览，支持表格、代码、列表和常用排版。
+- 手动分页：开启「横线拆分多卡片」后，单独一行的 `===` 分隔卡片；代码围栏中的 `===` 保留为正文。也可开启自动分页和按二级标题分页，或选择全文自适应高度导出单张长图。
+- 支持 KaTeX 公式、Mermaid 流程图和 JSON 格式的 ECharts 图表。图表解析失败时显示错误和原始内容。
+- 调整主题、卡片尺寸、字体、颜色、背景、页眉页脚、Logo、水印和页码。新增瑞士网格、蓝图工坊主题。
+- 导出 PNG、JPG、SVG、卡片 PDF、A4 PDF、PNG ZIP、长 PNG 或 Markdown。
+- 支持本地多文档、手动历史快照、当前项目备份与恢复；草稿和 AI 提示词模板保存在当前浏览器。
+- 支持选择或粘贴本地图片、压缩静态图片、选择目录匹配普通相对图片链接，也可使用网络图片。
+- 支持手动分页下的单卡样式、封面与结束页、样式预设、指定页导出及 AI 结果预览。
 
-- **实时预览** — Markdown 编辑器与卡片预览同步渲染，所见即所得
-- **多主题** — 十余套精心设计的配色方案，支持字体、颜色、背景、叠加层细调
-- **多卡片分页** — 用 `===` 把一篇 Markdown 拆成多张卡片，批量导出为 ZIP
-- **多格式导出** — PNG（高清 1×/2×/3×）、SVG、卡片 PDF、A4 文档 PDF、Markdown 原文
-- **AI 辅助生成** — 接入 OpenAI / Claude / 豆包 / 通义千问等，一句话生成结构化卡片内容
+操作示例与格式说明见 [使用说明](docs/use-guide.md)。
 
-  ![AI 生成](docs/screenshots/ai-generate.png)
-- **水印 & Logo** — 自定义水印文字、位置、透明度；上传个人/品牌 Logo
-- **分享链接** — 将当前内容与样式压缩为 URL，一键分享给他人继续编辑
-- **用户系统** — 注册登录后自动同步云端草稿，换设备无缝继续
+## 本地运行
 
----
-
-## 快速自部署
-
-### Docker（推荐）
-
-> 仅需 Docker
+需要 Node.js 20 或以上及 npm。当前自动化测试使用 Node.js 24；浏览器测试使用 Microsoft Edge。
 
 ```bash
-git clone https://github.com/agnostic-ap/md2card.git
-cd md2card
-docker compose up -d
+cd front
+npm ci
+npm run dev
 ```
 
-访问 `http://localhost` 即可使用。数据持久化在 Docker volume 中。
+启动前将 `front/sample.env` 复制为 `front/.env`，设置 `APP_AUTH_CODE` 为 20 位随机字母、数字、`-` 或 `_`。可用 `node -e "console.log(require('node:crypto').randomBytes(15).toString('base64url'))"` 生成；已有 `.env` 时请编辑原文件，不要覆盖。不要把授权码提交到 Git。
 
-### 手动部署
+打开 Vite 输出的本地地址，通常为 `http://127.0.0.1:5173/`，输入 `.env` 中的授权码。会话有效期为 12 小时，退出登录或服务重启后需重新登录。应用无需启动账号后端；原账号、云同步和分享功能已停用。已有后端文件和数据不会被自动删除。
 
-> 需要 Node.js ≥ 20、Nginx、PM2
+使用 AI 时，在 `front/.env` 中填写对应服务商的 API Key 并重启 `npm run dev`。已有 `front/.env` 时请自行编辑，不要覆盖。密钥只由本机服务读取，`.env` 已被 Git 忽略；不要使用 `VITE_` 前缀。某些工作区中的 `front/.env.production` 可能已被版本控制，请勿在该文件填写密钥。`npm run preview` 也支持本机 AI 代理，单独托管静态构建文件时不包含该代理。
+
+## 数据与使用限制
+
+- 授权码用于本机 Vite 服务的访问控制，并不加密浏览器中的草稿；单独托管静态构建文件不会提供该服务端验证。
+- 草稿和 AI 模板保存在浏览器 localStorage。项目备份只包含当前文档及其样式，不包含其他文档、文案、AI 模板或 API Key。清除站点数据可能删除本地草稿；草稿损坏时可下载包含原始内容的备份，再确认是否重置。
+- 图片以数据地址写入 Markdown，较大的图片可能超过浏览器本地存储限制。本地相对图片需要选择图片目录匹配或重新选择文件。网络图片导出依赖图片服务器允许跨域读取。
+- 全文自适应高度生成单张图片；浏览器画布有大小限制，超限时需要降低导出分辨率或拆分内容。
+- 单卡样式仅适用于手动分页，正文或页序变化后需要重新设置。自动分页遇到无法拆分的超大内容会提示并阻止截断导出；手动分页时应自行检查内容是否溢出。长 PNG 受浏览器画布尺寸与内存限制。
+- AI 密钥保存在本机 `front/.env`，AI 请求经本机服务转发到所选服务商；润色、摘要、改写会发送当前正文。此前版本存入浏览器的旧密钥不会自动删除，请自行检查和清理，清理站点数据前请备份草稿。
+- 不要将本地服务暴露到公网；`dev:local`、`proxy` 和 `mcp` 引用的旧脚本未提供，请使用上述启动命令。
+
+## 检查与测试
 
 ```bash
-git clone https://github.com/agnostic-ap/md2card.git
-cd md2card
+# 前端（在 front 目录）
+npm run build:nopreview
+npm run lint
 
-# 构建前端
-cd front && npm ci && npm run build && cd ..
-
-# 启动后端
-cd backend && npm ci --omit=dev && cd ..
-
-# 使用 PM2 管理进程
-pm2 start deploy/ecosystem.config.cjs
+# 前端独立测试（在项目根目录，Node.js 24）
+node --test --test-concurrency=1 "front/tests/*.test.mjs"
 ```
 
-详细部署文档（Nginx 配置、HTTPS、备份等）见 [deploy/README.md](./deploy/README.md)。
+浏览器测试的准备方式见 [部署前检查](docs/deployment.md)。全项目 lint 包含历史错误，详见 [开发基线](docs/baseline.md)。
 
----
+`npm run build` 会生成并覆盖受版本管理的 `front/public/og-image.png`，并使用浏览器预渲染；需要完整构建时建议使用隔离副本。`npm run build:nopreview` 不执行这两个步骤。
+
+本地模式的验证结果见 [任务清单](docs/todo.md)。真实远程图片、其他浏览器及生产配置尚未完成验收。
 
 ## 项目结构
 
-```
-md2card/
-├── front/          # 前端 — Vite + React + TypeScript + Tailwind CSS
-├── backend/        # 后端 — Node.js + Fastify（JSON 文件存储）
-└── deploy/         # 部署脚本与配置（Nginx、PM2、自动化脚本）
-```
-
-## 技术栈
-
-| 层 | 技术 |
-|---|---|
-| 前端框架 | React 19 + TypeScript + Vite |
-| 样式 | Tailwind CSS v4 + shadcn/ui |
-| 编辑器 | CodeMirror 6 |
-| 后端 | Fastify 5 + Node.js |
-| 认证 | Token（PBKDF2 密码哈希，30 天 Session） |
-
----
-
-## 本地开发
-
-```bash
-# 后端（新建终端）
-cd backend
-cp ../deploy/env.backend.example .env   # 填写 FRONTEND_ORIGIN
-npm run dev
-
-# 前端
-cd front
-cp .env.example .env.local
-npm run dev
+```text
+front/      React、TypeScript、Vite 网页应用
+backend/    历史账号及工作区服务，本地模式不使用
+deploy/     现有部署配置
+docs/       规划、使用、数据安全及验证记录
 ```
 
-前端默认在 `http://localhost:5173`，API 请求通过 Vite proxy 转发到后端。
+[部署前检查](docs/deployment.md) 列出了现有 Compose 配置和对外使用前的阻塞事项。当前项目尚未完成生产安全审计，不应直接暴露到公网。
 
----
+## 许可与来源
 
-## License
+项目采用 [AGPL-3.0](LICENSE)。参考 MarkCard Studio 的主题来源及许可记录见 [主题来源](docs/theme-attribution.md)；对外发布前应核对适用的许可义务。
 
-[AGPL-3.0](./LICENSE)
+[English README（原版本，尚未同步）](README.en.md)

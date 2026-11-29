@@ -1,4 +1,4 @@
-import CodeMirror from '@uiw/react-codemirror'
+import CodeMirror, { ExternalChange } from '@uiw/react-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { EditorView } from '@codemirror/view'
@@ -9,7 +9,10 @@ import { splitMarkdown } from '@/features/preview/splitMarkdown'
 import { lightEditorTheme } from '@/editor/editorTheme'
 import { markdownShortcutsExtension } from '@/editor/markdownShortcuts'
 import { MarkdownToolbar } from '@/features/editor/MarkdownToolbar'
+import { imageFileToMarkdown } from '@/features/editor/imageImport'
+import { isImageTargetUnchanged } from '@/features/editor/imageTarget'
 import { cn } from '@/lib/utils'
+import { saveDraft } from '@/state/saveDraft'
 
 const IMAGE_SIZE_WARN = 500 * 1024
 
@@ -23,20 +26,27 @@ const imagePasteExtension = EditorView.domEventHandlers({
     if (imageFile.size > IMAGE_SIZE_WARN) {
       toast.warning('图片较大，嵌入后会增加文件体积，建议使用图床链接代替')
     }
-    const reader = new FileReader()
-    reader.onload = () => {
-      const dataUrl = reader.result as string
-      view.dispatch(view.state.replaceSelection(`![图片](${dataUrl})`))
-    }
-    reader.readAsDataURL(imageFile)
+    const doc = view.state.doc
+    const selection = view.state.selection.main
+    const target = { doc: doc.toString(), from: selection.from, to: selection.to }
+    void imageFileToMarkdown(imageFile).then((markdown) => {
+      const current = view.state.selection.main
+      if (view.state.doc !== doc || !isImageTargetUnchanged(target, { doc: view.state.doc.toString(), from: current.from, to: current.to })) throw new Error('图片处理期间文档或光标已变化，请重新插入')
+      view.dispatch(view.state.replaceSelection(markdown))
+    }).catch((error: unknown) => {
+      toast.error(error instanceof Error ? error.message : '图片读取失败')
+    })
     return true
   },
 })
 
 export function MarkdownEditor() {
-  const { state, dispatch } = useEditor()
+  const { state, dispatch, markLocalEdit, getLocalEdit, corruptDraft } = useEditor()
   const { view, setView } = useEditorViewBridge()
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [lineWrap, setLineWrap] = useState(() => {
+    try { return localStorage.getItem('md2card_editor_line_wrap') !== 'false' } catch { return true }
+  })
   const [localStats, setLocalStats] = useState(() => ({
     chars: state.markdown.replace(/\s/g, '').length,
     lines: state.markdown ? state.markdown.split('\n').length : 0,
@@ -44,8 +54,8 @@ export function MarkdownEditor() {
   }))
 
   const extensions = useMemo(
-    () => [markdown(), imagePasteExtension, markdownShortcutsExtension],
-    [],
+    () => [markdown(), imagePasteExtension, markdownShortcutsExtension, ...(lineWrap ? [EditorView.lineWrapping] : [])],
+    [lineWrap],
   )
   const themeExt = state.appTheme === 'dark' ? oneDark : lightEditorTheme
 
@@ -64,13 +74,42 @@ export function MarkdownEditor() {
     })
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: state.markdown },
+      // 外部草稿恢复不应触发编辑回调或覆盖云端版本。
+      annotations: ExternalChange.of(true),
     })
   }, [state.markdown, view])
 
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
 
+  // 页面退出或切到后台时同步保存编辑器当前值，不等待防抖计时器。
+  useEffect(() => {
+    if (!view || corruptDraft !== null) return
+    const flush = () => {
+      try {
+        saveDraft(localStorage, 'md2card_editor_state', 'md2card_editor_ts',
+          { ...state, markdown: view.state.doc.toString() }, getLocalEdit().timestamp)
+        return true
+      } catch {
+        toast.error('草稿未能保存，请检查存储空间并导出备份')
+        return false
+      }
+    }
+    const onHide = () => { flush() }
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
+    const onBeforeUnload = (event: BeforeUnloadEvent) => { if (!flush()) event.preventDefault() }
+    window.addEventListener('pagehide', onHide)
+    window.addEventListener('beforeunload', onBeforeUnload)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [view, state, corruptDraft, getLocalEdit])
+
   const handleChange = useCallback(
     (v: string) => {
+      markLocalEdit()
       setLocalStats({
         chars: v.replace(/\s/g, '').length,
         lines: v ? v.split('\n').length : 0,
@@ -81,7 +120,7 @@ export function MarkdownEditor() {
         dispatch({ type: 'setMarkdown', payload: v })
       }, 150)
     },
-    [dispatch],
+    [dispatch, markLocalEdit],
   )
 
   return (
@@ -103,6 +142,13 @@ export function MarkdownEditor() {
         />
       </div>
       <div className="app-panel-titlebar flex shrink-0 items-center gap-3 border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
+        <label className="flex shrink-0 items-center gap-1">
+          <input type="checkbox" aria-label="编辑器自动换行" checked={lineWrap} onChange={(event) => {
+            const enabled = event.target.checked
+            setLineWrap(enabled)
+            try { localStorage.setItem('md2card_editor_line_wrap', String(enabled)) } catch { /* 存储不可用时仅保留当前会话设置。 */ }
+          }} />自动换行
+        </label>
         {!state.splitMode && /^={3,}\s*$/m.test(state.markdown) && (
           <button
             type="button"

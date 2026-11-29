@@ -1,11 +1,15 @@
 import { toBlob } from 'html-to-image'
 import { inlineComputedColors } from './inlineComputedStyles'
+import { prepareExportAssets } from './prepareExportAssets'
+import { ensureFullHeightFits } from './fullHeightCapture'
 
 export async function copyCardPngToClipboard(node: HTMLElement, pixelRatio = 2): Promise<void> {
+  await prepareExportAssets(node)
+  ensureFullHeightFits(node, pixelRatio)
   const restore = inlineComputedColors(node)
   let blob: Blob | null = null
   try {
-    blob = await toBlob(node, { pixelRatio, cacheBust: true })
+    blob = await toBlob(node, { pixelRatio, includeQueryParams: true })
   } finally {
     restore()
   }

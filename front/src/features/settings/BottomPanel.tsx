@@ -4,14 +4,26 @@ import { toast } from 'sonner'
 import { saveAs } from 'file-saver'
 import JSZip from 'jszip'
 import { cn } from '@/lib/utils'
-import { MDCARD_WATERMARK_PRESET, useEditor } from '@/state/EditorContext'
+import { useEditor, useEditorViewBridge } from '@/state/EditorContext'
 import { CARD_THEMES, getCardTheme } from '@/themes/cardThemes'
 import { BACKGROUND_PRESETS } from '@/themes/backgroundPresets'
 import { LIGHT_OVERLAYS } from '@/themes/lightOverlays'
 import { FONT_PRESETS } from '@/themes/fontPresets'
 import { splitMarkdown } from '@/features/preview/splitMarkdown'
 import { trackEvent } from '@/lib/analytics'
+import { ProjectBackupControls } from '@/features/editor/ProjectBackupControls'
+import { DocumentLibraryControls } from '@/features/editor/DocumentLibraryControls'
+import { StylePresets } from '@/features/settings/StylePresets'
 import { exportNodeToPng } from '@/export/exportPng'
+import { exportNodeToJpeg } from '@/export/exportJpeg'
+import { exportCardsToLongPng } from '@/export/exportLongPng'
+import { prepareExportAssets } from '@/export/prepareExportAssets'
+import { ensureFullHeightFits } from '@/export/fullHeightCapture'
+import { cardExportError } from '@/export/captureCardPages'
+import { markdownFileText } from '@/export/markdownFileText'
+import { requireLocalSession } from '@/state/localSession'
+import { collectExportNodes } from '@/export/collectExportNodes'
+import { parseExportRange } from '@/export/exportRange'
 import { exportNodeToSvg } from '@/export/exportSvg'
 import { downloadCardsAsPngZip } from '@/export/downloadZip'
 import { Button } from '@/components/ui/button'
@@ -29,22 +41,27 @@ import type { MutableRefObject } from 'react'
 
 type Props = {
   cardRefs: MutableRefObject<(HTMLDivElement | null)[]>
+  autoPagination: boolean
+  setAutoPagination: (value: boolean) => void
+  splitHeadings: boolean
+  setSplitHeadings: (value: boolean) => void
+  paginationStatus: { pending: boolean; count: number; error: boolean; oversize: boolean }
 }
 
 const DEFAULT_OPEN = new Set(['appearance', 'export'])
 
-export function BottomPanel({ cardRefs }: Props) {
+export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, splitHeadings, setSplitHeadings, paginationStatus }: Props) {
   const { state, dispatch } = useEditor()
+  const { view } = useEditorViewBridge()
   const [busyCount, setBusyCount] = useState(0)
-  const busy = busyCount > 0
+  const busy = busyCount > 0 || (!state.fullHeight && autoPagination && (paginationStatus.pending || paginationStatus.error || paginationStatus.oversize))
   const logoFileRef = useRef<HTMLInputElement | null>(null)
   const [openSections, setOpenSections] = useState<Set<string>>(() => new Set(DEFAULT_OPEN))
   const [showManual, setShowManual] = useState(false)
-  const isMdcardWatermarkActive =
-    state.watermark.enabled &&
-    state.watermark.text === MDCARD_WATERMARK_PRESET.text &&
-    state.watermark.position === MDCARD_WATERMARK_PRESET.position
-
+  const [exportRange, setExportRange] = useState('')
+  const [exportPrefix, setExportPrefix] = useState('')
+  const [startNumber, setStartNumber] = useState(1)
+  const [numberDigits, setNumberDigits] = useState(2)
   const toggle = useCallback((id: string) => {
     setOpenSections((prev) => {
       const next = new Set(prev)
@@ -81,11 +98,13 @@ export function BottomPanel({ cardRefs }: Props) {
     ? splitMarkdown(state.markdown)
     : [state.markdown]
   const effectiveSegments = segments.length ? segments : [state.markdown]
-  const n = effectiveSegments.length
+  const n = state.fullHeight ? 1 : autoPagination ? paginationStatus.count : effectiveSegments.length
 
   const runExport = useCallback(async (fn: () => Promise<void>) => {
     setBusyCount((c) => c + 1)
     try {
+      await requireLocalSession()
+      if (view && view.state.doc.toString() !== state.markdown) throw new Error('预览尚未更新，请稍后重试')
       await fn()
     } catch (e) {
       console.error(e)
@@ -93,17 +112,27 @@ export function BottomPanel({ cardRefs }: Props) {
     } finally {
       setBusyCount((c) => c - 1)
     }
-  }, [])
+  }, [view, state.markdown])
 
   const fileBaseName = (() => {
+    const prefix = exportPrefix.trim().replace(/[\\/:*?"<>|]/g, '').slice(0, 40)
+    if (prefix) return prefix
     const match = /^#\s+(.+)$/m.exec(state.markdown)
     if (!match) return 'card'
     return match[1]!.trim().replace(/[\\/:*?"<>|]/g, '').slice(0, 40) || 'card'
   })()
+  const selectedNodes = () => {
+    const nodes = collectExportNodes(cardRefs.current, n)
+    return parseExportRange(exportRange, nodes.length).map(index => {
+      const node = nodes[index]!
+      ensureFullHeightFits(node, state.exportScale)
+      return node
+    })
+  }
 
   const handleDownloadPng = () => {
     void runExport(async () => {
-      const nodes = cardRefs.current.filter(Boolean) as HTMLElement[]
+      const nodes = selectedNodes()
       if (nodes.length === 0) throw new Error('没有可导出的卡片')
       trackEvent('export_png', { cards: nodes.length })
       if (nodes.length === 1) {
@@ -111,13 +140,50 @@ export function BottomPanel({ cardRefs }: Props) {
         saveAs(dataUrl, `${fileBaseName}.png`)
         return
       }
-      await downloadCardsAsPngZip(nodes, fileBaseName, state.exportScale)
+      await downloadCardsAsPngZip(nodes, fileBaseName, state.exportScale, startNumber, numberDigits)
+    })
+  }
+
+  const handleDownloadJpeg = () => {
+    void runExport(async () => {
+      const nodes = selectedNodes()
+      if (!nodes.length) throw new Error('没有可导出的卡片')
+      trackEvent('export_jpeg', { cards: nodes.length })
+      if (nodes.length === 1) {
+        saveAs(await exportNodeToJpeg(nodes[0]!, state.exportScale), `${fileBaseName}.jpg`)
+        return
+      }
+      const zip = new JSZip()
+      for (const [index, node] of nodes.entries()) {
+        try {
+          const dataUrl = await exportNodeToJpeg(node, state.exportScale)
+          const response = await fetch(dataUrl)
+          if (!response.ok) throw new Error('图片数据读取失败')
+          zip.file(`${fileBaseName}_${String(index + startNumber).padStart(numberDigits, '0')}.jpg`, await response.blob())
+        } catch (cause) {
+          throw cardExportError(index, cause)
+        }
+      }
+      saveAs(await zip.generateAsync({ type: 'blob' }), `${fileBaseName}.zip`)
+    })
+  }
+
+  const handleDownloadLongPng = () => {
+    void runExport(async () => {
+      const nodes = selectedNodes()
+      if (!nodes.length) throw new Error('没有可导出的卡片')
+      trackEvent('export_long_png', { cards: nodes.length })
+      if (state.fullHeight) {
+        saveAs(await exportNodeToPng(nodes[0]!, state.exportScale), `${fileBaseName}-long.png`)
+        return
+      }
+      saveAs(await exportCardsToLongPng(nodes, state.exportScale), `${fileBaseName}-long.png`)
     })
   }
 
   const handleDownloadSvg = () => {
     void runExport(async () => {
-      const nodes = cardRefs.current.filter(Boolean) as HTMLElement[]
+      const nodes = selectedNodes()
       if (nodes.length === 0) throw new Error('没有可导出的卡片')
       trackEvent('export_svg', { cards: nodes.length })
       if (nodes.length === 1) {
@@ -131,7 +197,7 @@ export function BottomPanel({ cardRefs }: Props) {
       for (const node of nodes) {
         i += 1
         const svg = await exportNodeToSvg(node)
-        zip.file(`${fileBaseName}_${String(i).padStart(2, '0')}.svg`, svg)
+        zip.file(`${fileBaseName}_${String(startNumber + i - 1).padStart(numberDigits, '0')}.svg`, svg)
       }
       const out = await zip.generateAsync({ type: 'blob' })
       saveAs(out, `${fileBaseName}.zip`)
@@ -140,14 +206,19 @@ export function BottomPanel({ cardRefs }: Props) {
 
   const handleDownloadPdf = () => {
     void runExport(async () => {
-      const nodes = cardRefs.current.filter(Boolean) as HTMLElement[]
+      const nodes = selectedNodes()
       if (nodes.length === 0) throw new Error('没有可导出的卡片')
       trackEvent('export_pdf', { cards: nodes.length })
+      if (state.fullHeight) {
+        await prepareExportAssets(nodes[0]!)
+        ensureFullHeightFits(nodes[0]!, state.exportScale)
+        if (nodes[0]!.offsetHeight > 14400) throw new Error('全文高度超过 PDF 页面限制，请使用 PNG 导出')
+      }
       const { exportCardsToPdf } = await import('@/export/exportPdf')
       await exportCardsToPdf(
         nodes,
         state.cardWidth,
-        state.cardHeight,
+        state.fullHeight ? nodes[0]!.offsetHeight : state.cardHeight,
         state.exportScale,
         `${fileBaseName}.pdf`,
       )
@@ -172,13 +243,15 @@ export function BottomPanel({ cardRefs }: Props) {
         },
         state.exportScale,
         `${fileBaseName}-a4.pdf`,
+        state.splitMode,
+        theme.cardClassName,
       )
     })
   }
 
   const handleDownloadMarkdown = () => {
     trackEvent('export_md')
-    const blob = new Blob([state.markdown], { type: 'text/markdown;charset=utf-8' })
+    const blob = new Blob([markdownFileText(view?.state.doc.toString() ?? state.markdown)], { type: 'text/markdown;charset=utf-8' })
     saveAs(blob, `${fileBaseName}.md`)
   }
 
@@ -414,6 +487,18 @@ export function BottomPanel({ cardRefs }: Props) {
               ))}
             </div>
           </div>
+          <DocumentLibraryControls />
+          <ProjectBackupControls />
+          <StylePresets />
+          <div className="space-y-2 text-xs">
+            <label className="block">导出页码（留空为全部，例：1,3-5）<input aria-label="导出页码" value={exportRange} onChange={event => setExportRange(event.target.value)} className="mt-1 w-full rounded border bg-transparent p-1" /></label>
+            <label className="block">文件名前缀<input aria-label="文件名前缀" value={exportPrefix} maxLength={40} onChange={event => setExportPrefix(event.target.value)} className="mt-1 w-full rounded border bg-transparent p-1" /></label>
+            <div className="flex gap-2">
+              <label>起始编号<input aria-label="起始编号" type="number" min={1} max={9999} value={startNumber} onChange={event => setStartNumber(Math.max(1, Math.min(9999, Math.trunc(Number(event.target.value)) || 1)))} className="ml-1 w-16 rounded border bg-transparent p-1" /></label>
+              <label>编号位数<input aria-label="编号位数" type="number" min={1} max={6} value={numberDigits} onChange={event => setNumberDigits(Math.max(1, Math.min(6, Math.trunc(Number(event.target.value)) || 1)))} className="ml-1 w-14 rounded border bg-transparent p-1" /></label>
+            </div>
+            <p>{state.fullHeight ? `宽 ${state.cardWidth * state.exportScale} 像素，高度随正文自适应` : `每张预计 ${state.cardWidth * state.exportScale} × ${state.cardHeight * state.exportScale} 像素`}；A4 PDF 和 Markdown 导出完整正文。</p>
+          </div>
           <Button
             type="button"
             variant="secondary"
@@ -422,6 +507,24 @@ export function BottomPanel({ cardRefs }: Props) {
             onClick={handleDownloadPng}>
             <Download className="size-4" />
             下载 PNG{n > 1 ? '（ZIP）' : ''}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full justify-start gap-2"
+            disabled={busy}
+            onClick={handleDownloadJpeg}>
+            <Download className="size-4" />
+            下载 JPG{n > 1 ? '（ZIP）' : ''}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full justify-start gap-2"
+            disabled={busy}
+            onClick={handleDownloadLongPng}>
+            <Download className="size-4" />
+            下载长图 PNG
           </Button>
           <Button
             type="button"
@@ -439,7 +542,7 @@ export function BottomPanel({ cardRefs }: Props) {
             disabled={busy}
             onClick={handleDownloadA4Pdf}>
             <FileText className="size-4" />
-            A4 文档 PDF{n > 1 ? `（${Math.ceil(n / 2)} 页）` : ''}
+            A4 文档 PDF
           </Button>
           <Button
             type="button"
@@ -471,7 +574,7 @@ export function BottomPanel({ cardRefs }: Props) {
             <div className="mt-2 space-y-2 leading-relaxed">
               <p>
                 <strong className="text-(--foreground)">「跨域」是浏览器的安全规则：</strong>
-                网页不能随便读取「别的网站」上的图片内容。所以当我们要把卡片截成图时，那些远程图片在最终图里会变成空白。
+                远程图片服务器需要允许网页读取；如果跨域读取失败，导出会提示更换图片。
               </p>
               <p>
                 <strong className="text-(--foreground)">「图床」就是专门放图片的网站，</strong>
@@ -494,10 +597,9 @@ export function BottomPanel({ cardRefs }: Props) {
                 等。
               </p>
               <p className="text-(--foreground)/80">
-                推荐流程：本地截图 / 图片 → 上传到图床 → 复制图床给的链接 →
-                在编辑器里用{' '}
-                <code className="rounded bg-(--border)/40 px-1">![描述](图片链接)</code>{' '}
-                引用。
+                本地图片可以通过编辑器工具栏选择，也可以直接粘贴；网络图片可用{' '}
+                <code className="rounded bg-(--border)/40 px-1">![描述](图片链接)</code> 引用。
+                导入文档中的本地相对图片路径需要在编辑器中删除原链接，再重新选择对应图片。
               </p>
             </div>
           </details>
@@ -511,14 +613,45 @@ export function BottomPanel({ cardRefs }: Props) {
           onToggle={() => toggle('size')}
         >
           <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="full-height">全文自适应高度（单张图片）</Label>
+            <Switch id="full-height" checked={state.fullHeight} onCheckedChange={(value) => dispatch({ type: 'setFullHeight', payload: value })} />
+          </div>
+          {state.fullHeight && <p className="text-xs text-(--muted-foreground)">全文显示为一张图片，高度随内容增长；原分页和高度设置暂不生效。</p>}
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="auto-pagination">按卡片高度自动分页</Label>
+            <Switch id="auto-pagination" checked={!state.fullHeight && autoPagination} disabled={state.fullHeight} onCheckedChange={setAutoPagination} />
+          </div>
+          {autoPagination && !state.fullHeight && (
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="heading-pagination">二级标题另起一页</Label>
+              <Switch id="heading-pagination" checked={splitHeadings} onCheckedChange={setSplitHeadings} />
+            </div>
+          )}
+          {autoPagination && !state.fullHeight && (paginationStatus.pending || paginationStatus.error || paginationStatus.oversize) && (
+            <p className="text-xs text-amber-600">{paginationStatus.pending ? '正在分页，请稍候' : paginationStatus.error ? '分页失败，请检查预览提示' : '有内容超出卡片，请调整内容或尺寸'}</p>
+          )}
+          <div className="space-y-1">
+            <Label htmlFor="card-header">页眉</Label>
+            <input id="card-header" type="text" maxLength={120} value={state.headerText}
+              className="flex h-9 w-full rounded-md border border-(--border) bg-transparent px-2 text-sm"
+              onChange={(event) => dispatch({ type: 'setHeaderText', payload: event.target.value })} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="card-footer">页脚</Label>
+            <input id="card-footer" type="text" maxLength={120} value={state.footerText}
+              className="flex h-9 w-full rounded-md border border-(--border) bg-transparent px-2 text-sm"
+              onChange={(event) => dispatch({ type: 'setFooterText', payload: event.target.value })} />
+          </div>
+          <div className="flex items-center justify-between gap-2">
             <Label htmlFor="split">横线拆分多卡片</Label>
             <Switch
               id="split"
-              checked={state.splitMode}
+              checked={!state.fullHeight && state.splitMode}
+              disabled={state.fullHeight}
               onCheckedChange={(v) => dispatch({ type: 'setSplitMode', payload: v })}
             />
           </div>
-          {state.splitMode && (
+          {state.splitMode && !state.fullHeight && (
             <p className="text-xs text-(--muted-foreground)">
               单独一行的{' '}
               <code className="rounded bg-(--border)/50 px-1">===</code>{' '}
@@ -537,10 +670,12 @@ export function BottomPanel({ cardRefs }: Props) {
             <Label htmlFor="overflow">高度超出隐藏</Label>
             <Switch
               id="overflow"
-              checked={state.hideOverflow}
+              checked={!state.fullHeight && state.hideOverflow}
+              disabled={state.fullHeight}
               onCheckedChange={(v) => dispatch({ type: 'setHideOverflow', payload: v })}
             />
           </div>
+          {!state.fullHeight && !autoPagination && !state.hideOverflow && <p className="text-xs text-(--muted-foreground)">正文超出时卡片自动增高，预览区统一滚动。</p>}
           <div className="flex items-center justify-between gap-2">
             <Label htmlFor="lock">锁定 3:5</Label>
             <Switch
@@ -567,6 +702,7 @@ export function BottomPanel({ cardRefs }: Props) {
                 type="number"
                 className="flex h-9 w-full rounded-md border border-(--border) bg-transparent px-2 text-sm"
                 value={state.cardHeight}
+                disabled={state.fullHeight}
                 onChange={(e) =>
                   dispatch({ type: 'setCardHeight', payload: Number(e.target.value) || 200 })
                 }
@@ -627,26 +763,6 @@ export function BottomPanel({ cardRefs }: Props) {
                 dispatch({ type: 'patchWatermark', payload: { enabled: v } })
               }
             />
-          </div>
-          <div className="rounded-md border border-(--border)/70 bg-(--card-shell)/50 p-2.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <Label htmlFor="mdcard-watermark">mdcard.cn 水印</Label>
-                <p className="text-xs leading-5 text-(--muted-foreground)">
-                  导出图左下角显示 power by mdcard.cn。
-                </p>
-              </div>
-              <Switch
-                id="mdcard-watermark"
-                checked={isMdcardWatermarkActive}
-                onCheckedChange={(v) =>
-                  dispatch({
-                    type: 'patchWatermark',
-                    payload: v ? MDCARD_WATERMARK_PRESET : { enabled: false },
-                  })
-                }
-              />
-            </div>
           </div>
           <div className={state.watermark.enabled ? 'space-y-3' : 'pointer-events-none space-y-3 opacity-50'}>
             <div className="space-y-1">

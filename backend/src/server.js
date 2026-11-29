@@ -1,9 +1,12 @@
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pbkdf2Sync, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { prepareWorkspaceUpdate } from './workspaceVersion.js'
+import { ensureDatabaseFile, commitDatabaseFile } from './databaseFile.js'
+import { authenticateRequest, getBearer } from './authenticateRequest.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const DB_PATH = join(__dirname, '..', 'data', 'db.json')
@@ -19,11 +22,7 @@ const emptyDb = {
 
 async function ensureDb() {
   await mkdir(dirname(DB_PATH), { recursive: true })
-  try {
-    await readFile(DB_PATH, 'utf8')
-  } catch {
-    await writeFile(DB_PATH, `${JSON.stringify(emptyDb, null, 2)}\n`, 'utf8')
-  }
+  await ensureDatabaseFile(DB_PATH, `${JSON.stringify(emptyDb, null, 2)}\n`)
 }
 
 async function readDb() {
@@ -34,7 +33,7 @@ async function readDb() {
 
 async function writeDb(db) {
   await mkdir(dirname(DB_PATH), { recursive: true })
-  await writeFile(DB_PATH, `${JSON.stringify(db, null, 2)}\n`, 'utf8')
+  await commitDatabaseFile(DB_PATH, `${JSON.stringify(db, null, 2)}\n`)
 }
 
 // 串行化所有需要原子读写的操作，防止并发覆盖
@@ -106,31 +105,8 @@ function createSession(db, userId) {
   return token
 }
 
-function getBearer(request) {
-  const header = request.headers.authorization ?? ''
-  const match = /^Bearer\s+(.+)$/i.exec(header)
-  return match?.[1] ?? null
-}
-
 async function getAuthedUser(request, reply) {
-  const token = getBearer(request)
-  if (!token) {
-    return reply.code(401).send({ error: 'unauthorized', message: '请先登录' })
-  }
-
-  const db = await readDb()
-  const session = db.sessions.find(
-    (item) =>
-      item.token === token &&
-      Date.now() - new Date(item.createdAt).getTime() < SESSION_TTL_MS,
-  )
-  const user = session ? db.users.find((item) => item.id === session.userId) : null
-
-  if (!user) {
-    return reply.code(401).send({ error: 'unauthorized', message: '请先登录' })
-  }
-
-  return { db, user, token }
+  return authenticateRequest(request, reply, readDb, Date.now(), SESSION_TTL_MS)
 }
 
 function requireString(value) {
@@ -144,11 +120,14 @@ const app = Fastify({
 await app.register(cors, {
   origin: FRONTEND_ORIGIN,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Workspace-Version'],
 })
 
 app.setErrorHandler((error, _request, reply) => {
   app.log.error(error)
+  if (error.statusCode === 413) {
+    return reply.code(413).send({ error: 'payload_too_large', message: '草稿过大，请缩小图片后重试' })
+  }
   reply.code(500).send({
     error: 'internal_error',
     message: '服务异常，请稍后重试',
@@ -249,12 +228,9 @@ app.put('/api/workspace', async (request, reply) => {
     const db = await readDb()
     const current = db.workspaces[auth.user.id] ?? createWorkspaceSeed(auth.user.id)
     const body = request.body ?? {}
-    const next = {
-      ...current,
-      ...body,
-      userId: auth.user.id,
-      updatedAt: new Date().toISOString(),
-    }
+    const result = prepareWorkspaceUpdate(current, body, request.headers['x-workspace-version'])
+    if (result.conflict) return reply.code(409).send({ error: 'workspace_conflict', workspace: current })
+    const next = result.workspace
     db.workspaces[auth.user.id] = next
     await writeDb(db)
     return { workspace: next }

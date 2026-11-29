@@ -1,0 +1,51 @@
+/** 协调手动分页、Markdown 内容块和异步卡片测量。 */
+import { splitMarkdown } from './splitMarkdown.ts'
+import { blocksFromTokens, splitMarkdownBlock, type SourceToken } from './markdownBlocks.ts'
+import { paginateBlocks } from './paginateBlocks.ts'
+
+export type DocumentPage = { content: string; oversize: boolean }
+
+export async function paginateDocument(
+  source: string,
+  lex: (source: string) => readonly SourceToken[],
+  fits: (content: string) => Promise<boolean>,
+  signal?: AbortSignal,
+  splitHeadings = false,
+  manualBreaks = true,
+): Promise<DocumentPage[]> {
+  signal?.throwIfAborted()
+  const result: DocumentPage[] = []
+  const sections = manualBreaks ? splitMarkdown(source) : [source.replace(/\r\n?/g, '\n')]
+  for (const section of sections) {
+    signal?.throwIfAborted()
+    const tokens = lex(section)
+    let blocks = blocksFromTokens(tokens)
+    // 避免解析器跳过内容时生成缺字的卡片。
+    if (blocks.map((block) => block.raw).join('') !== section) {
+      throw new Error('Markdown 解析结果未保留完整正文')
+    }
+    // 引用定义与正文跨页时渲染器无法解析，暂保持整段并标记超高。
+    if (tokens.some((token) => token.type === 'def')) {
+      blocks = [{ raw: section, splittable: false }]
+    }
+    const groups: (typeof blocks)[] = [[]]
+    for (const block of blocks) {
+      const current = groups[groups.length - 1]!
+      if (splitHeadings && block.headingDepth === 2 && current.some((item) => item.raw.trim())) groups.push([])
+      groups[groups.length - 1]!.push(block)
+    }
+    for (const group of groups) {
+      const pages = await paginateBlocks(
+        group,
+        (items) => fits(items.map((item) => item.raw).join('')),
+        signal,
+        async (item) => splitMarkdownBlock(item),
+      )
+      result.push(...pages.map((page) => ({
+        content: page.blocks.map((block) => block.raw).join(''),
+        oversize: page.oversize,
+      })))
+    }
+  }
+  return result
+}

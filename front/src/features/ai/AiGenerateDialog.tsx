@@ -1,16 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
-  AlertCircle,
   ArrowLeft,
-  CheckCircle2,
   ChevronDown,
-  Eye,
-  EyeOff,
   Loader2,
-  Monitor,
   Pencil,
   Plus,
-  RefreshCw,
   Settings2,
   Sparkles,
   Trash2,
@@ -20,14 +14,13 @@ import { cn } from '@/lib/utils'
 import { trackEvent } from '@/lib/analytics'
 import { useEditor, useEditorViewBridge } from '@/state/EditorContext'
 import { replaceDoc } from '@/features/editor/markdownInsert'
+import { applyAiResult, buildAiInput, type AiAction } from './aiRevision'
 import {
-  checkProxyHealth,
   generateContent,
   PROVIDERS,
   PROMPT_TEMPLATES,
   DEFAULT_TEMPLATE_ID,
   type Provider,
-  type GenerateMode,
 } from '@/features/ai/generateContent'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -48,7 +41,6 @@ import {
 } from '@/components/ui/select'
 
 import type { ManagedTemplate } from '@/features/ai/types'
-import { useWorkspaceSync } from '@/state/WorkspaceSync'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -57,21 +49,12 @@ type DialogView = 'main' | 'templates' | 'edit'
 // ── Storage keys ──────────────────────────────────────────────────────────────
 
 const S = {
-  mode:        'md2card_generate_mode',
   provider:    'md2card_provider',
-  apiKey:      (p: Provider) => `md2card_apikey_${p}`,
   model:       (p: Provider) => `md2card_model_${p}`,
-  localModel:  'md2card_local_model',
   sysPrompt:   'md2card_system_prompt',
   activeTempl: 'md2card_active_template',
   templates:   'md2card_ai_templates',
 }
-
-const LOCAL_MODELS = [
-  { value: 'haiku',  label: 'Haiku（快速）' },
-  { value: 'sonnet', label: 'Sonnet（推荐）' },
-  { value: 'opus',   label: 'Opus（最强）' },
-]
 
 const ALL_PROVIDERS = (['anthropic', 'openai', 'doubao', 'qianwen'] as const)
 
@@ -81,14 +64,17 @@ function getBuiltinTemplates(): ManagedTemplate[] {
   return PROMPT_TEMPLATES.map((t) => ({ ...t, builtin: true }))
 }
 
-function loadTemplates(): ManagedTemplate[] {
+// 用户模板属于本地数据，损坏时保留原始值并禁止覆盖。
+function loadTemplates(): { items: ManagedTemplate[]; invalid: boolean } {
   try {
     const raw = localStorage.getItem(S.templates)
-    if (raw) return JSON.parse(raw) as ManagedTemplate[]
+    if (!raw) return { items: getBuiltinTemplates(), invalid: false }
+    const value: unknown = JSON.parse(raw)
+    if (!Array.isArray(value) || !value.length || value.some(item => !item || typeof item.id !== 'string' || typeof item.label !== 'string' || typeof item.prompt !== 'string')) throw new Error('invalid')
+    return { items: value as ManagedTemplate[], invalid: false }
   } catch {
-    return getBuiltinTemplates()
+    return { items: getBuiltinTemplates(), invalid: true }
   }
-  return getBuiltinTemplates()
 }
 
 function persistTemplates(list: ManagedTemplate[]): void {
@@ -105,31 +91,25 @@ function promptHint(prompt: string): string {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function AiGenerateDialog() {
-  const { dispatch } = useEditor()
+  const { state, dispatch } = useEditor()
   const { view: editorView } = useEditorViewBridge()
-  const { cloudTemplates, pushTemplates } = useWorkspaceSync()
 
   const [open, setOpen] = useState(false)
   const [dialogView, setDialogView] = useState<DialogView>('main')
 
   // Template state
   const [templates, setTemplates] = useState<ManagedTemplate[]>(getBuiltinTemplates)
+  const [templatesInvalid, setTemplatesInvalid] = useState(false)
   const [selectedTemplateId, setSelectedTemplateId] = useState(DEFAULT_TEMPLATE_ID)
   const [editTarget, setEditTarget] = useState<ManagedTemplate | null>(null)
   const [editName, setEditName] = useState('')
   const [editPromptText, setEditPromptText] = useState('')
 
   // AI settings
-  const [mode, setMode] = useState<GenerateMode>('api-key')
   const [provider, setProvider] = useState<Provider>('anthropic')
-  const [apiKeys, setApiKeys] = useState<Record<Provider, string>>({
-    anthropic: '', openai: '', doubao: '', qianwen: '',
-  })
   const [apiModels, setApiModels] = useState<Record<Provider, string>>({
     anthropic: '', openai: '', doubao: '', qianwen: '',
   })
-  const [localModel, setLocalModel] = useState('sonnet')
-  const [showKey, setShowKey] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   // The actual system prompt sent to the API
@@ -137,9 +117,11 @@ export function AiGenerateDialog() {
 
   // Generation
   const [question, setQuestion] = useState('')
+  const [action, setAction] = useState<AiAction>('generate')
+  const [preview, setPreview] = useState('')
+  const generation = useRef(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [proxyStatus, setProxyStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle')
 
   const questionRef = useRef<HTMLTextAreaElement>(null)
   const editNameRef = useRef<HTMLInputElement>(null)
@@ -156,24 +138,18 @@ export function AiGenerateDialog() {
     return () => window.removeEventListener('keydown', handler)
   }, [])
 
-  const checkProxy = useCallback(async () => {
-    setProxyStatus('checking')
-    const ok = await checkProxyHealth()
-    setProxyStatus(ok ? 'ok' : 'error')
-  }, [])
-
   // Load persisted settings when dialog opens
   useEffect(() => {
     if (!open) {
-      setProxyStatus('idle')
+      generation.current++
+      setPreview('')
+      setLoading(false)
       return
     }
 
-    // Prefer cloud templates (if loaded); fall back to localStorage
-    const loaded = (cloudTemplates !== null && cloudTemplates.length > 0)
-      ? cloudTemplates
-      : loadTemplates()
+    const { items: loaded, invalid } = loadTemplates()
     setTemplates(loaded)
+    setTemplatesInvalid(invalid)
     setDialogView('main')
 
     const lastId = localStorage.getItem(S.activeTempl) ?? DEFAULT_TEMPLATE_ID
@@ -181,40 +157,24 @@ export function AiGenerateDialog() {
     setSelectedTemplateId(active.id)
     setSystemPrompt(localStorage.getItem(S.sysPrompt) ?? active.prompt)
 
-    setMode((localStorage.getItem(S.mode) ?? 'api-key') as GenerateMode)
-    setProvider((localStorage.getItem(S.provider) ?? 'anthropic') as Provider)
-    setApiKeys({
-      anthropic: localStorage.getItem(S.apiKey('anthropic')) ?? '',
-      openai:    localStorage.getItem(S.apiKey('openai'))    ?? '',
-      doubao:    localStorage.getItem(S.apiKey('doubao'))    ?? '',
-      qianwen:   localStorage.getItem(S.apiKey('qianwen'))   ?? '',
-    })
+    const savedProvider = localStorage.getItem(S.provider)
+    setProvider(ALL_PROVIDERS.find(id => id === savedProvider) ?? 'anthropic')
     setApiModels({
       anthropic: localStorage.getItem(S.model('anthropic')) ?? '',
       openai:    localStorage.getItem(S.model('openai'))    ?? '',
       doubao:    localStorage.getItem(S.model('doubao'))    ?? '',
       qianwen:   localStorage.getItem(S.model('qianwen'))   ?? '',
     })
-    setLocalModel(localStorage.getItem(S.localModel) ?? 'sonnet')
     setError('')
 
-    let cancelled = false
-    if ((localStorage.getItem(S.mode) ?? 'api-key') === 'local') {
-      setProxyStatus('checking')
-      checkProxyHealth().then((ok) => {
-        if (!cancelled) setProxyStatus(ok ? 'ok' : 'error')
-      })
-    }
     const focusTimer = setTimeout(() => questionRef.current?.focus(), 80)
     return () => {
-      cancelled = true
       clearTimeout(focusTimer)
     }
-  }, [open, cloudTemplates])
+  }, [open])
 
   // Derived values
   const providerCfg   = PROVIDERS.find((p) => p.id === provider)!
-  const currentApiKey = apiKeys[provider]
   const currentModel  = apiModels[provider] || providerCfg.models[1]?.value || providerCfg.models[0]!.value
   const activeTempl   = templates.find((t) => t.id === selectedTemplateId)
 
@@ -244,6 +204,7 @@ export function AiGenerateDialog() {
   }
 
   function saveEditTemplate() {
+    if (templatesInvalid) { setError('本地 AI 模板数据无法读取，已保留原数据，请先备份并修复'); setDialogView('main'); return }
     if (!editTarget) return
     const isNew = !templates.find((t) => t.id === editTarget.id)
     const saved: ManagedTemplate = {
@@ -257,7 +218,6 @@ export function AiGenerateDialog() {
 
     setTemplates(updated)
     persistTemplates(updated)
-    pushTemplates(updated)
 
     // Keep active template prompt in sync if it was edited
     if (!isNew && saved.id === selectedTemplateId) {
@@ -268,10 +228,10 @@ export function AiGenerateDialog() {
   }
 
   function deleteTemplate(id: string) {
+    if (templatesInvalid) { setError('本地 AI 模板数据无法读取，已保留原数据，请先备份并修复'); setDialogView('main'); return }
     const updated = templates.filter((t) => t.id !== id)
     setTemplates(updated)
     persistTemplates(updated)
-    pushTemplates(updated)
     if (id === selectedTemplateId && updated.length > 0) {
       selectTemplate(updated[0]!)
     }
@@ -280,11 +240,7 @@ export function AiGenerateDialog() {
   // ── Generate ──────────────────────────────────────────────────────────────
 
   const handleGenerate = async () => {
-    if (mode === 'api-key' && !currentApiKey.trim()) {
-      setError(`请先填写 ${providerCfg.label} API Key（展开"AI 设置"进行配置）`)
-      return
-    }
-    if (!question.trim()) {
+    if (action === 'generate' && !question.trim()) {
       setError('请输入想生成的主题或内容')
       return
     }
@@ -292,64 +248,42 @@ export function AiGenerateDialog() {
       setError('请选择一个模板，或在"AI 设置"中填写提示词')
       return
     }
-    if (mode === 'local') {
-      if (proxyStatus === 'error') {
-        setError('本地代理未启动，请先在另一个终端运行 npm run proxy')
-        return
-      }
-      if (proxyStatus !== 'ok') {
-        setProxyStatus('checking')
-        const ok = await checkProxyHealth()
-        setProxyStatus(ok ? 'ok' : 'error')
-        if (!ok) { setError('无法连接本地代理'); return }
-      }
-    }
-
     setError('')
     setLoading(true)
-    localStorage.setItem(S.mode, mode)
-    localStorage.setItem(S.provider, provider)
-    localStorage.setItem(S.sysPrompt, systemPrompt)
-    if (mode === 'api-key') {
-      localStorage.setItem(S.apiKey(provider), currentApiKey.trim())
-      localStorage.setItem(S.model(provider), currentModel)
-    } else {
-      localStorage.setItem(S.localModel, localModel)
-    }
-
-    trackEvent('ai_generate', { mode, provider })
+    const revision = ++generation.current
     try {
+      localStorage.setItem(S.provider, provider)
+      localStorage.setItem(S.sysPrompt, systemPrompt)
+      localStorage.setItem(S.model(provider), currentModel)
+      trackEvent('ai_generate', { provider })
+      const input = buildAiInput(action, question, editorView?.state.doc.toString() ?? state.markdown)
       const result = await generateContent({
-        mode,
         provider,
-        apiKey: currentApiKey.trim(),
-        systemPrompt,
-        question: question.trim(),
-        model: mode === 'local' ? localModel : currentModel,
+        systemPrompt: input.instruction ? `${systemPrompt}\n\n${input.instruction}` : systemPrompt,
+        question: input.question,
+        model: currentModel,
       })
-      if (editorView) {
-        replaceDoc(editorView, result)
-      } else {
-        dispatch({ type: 'setMarkdown', payload: result })
-      }
-      setOpen(false)
+      if (revision !== generation.current) return
+      if (!result.trim()) throw new Error('AI 未返回内容')
+      setPreview(result)
     } catch (e) {
+      if (revision !== generation.current) return
       const msg = e instanceof Error ? e.message : '生成失败，请重试'
       const isCors = msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('cors')
       setError(
         isCors
-          ? `请求被跨域拦截。${providerCfg.label} 可能不支持浏览器直接调用，建议改用本地代理模式。`
+          ? `请求被跨域拦截。${providerCfg.label} 可能不支持浏览器直接调用。`
           : msg,
       )
     } finally {
-      setLoading(false)
+      if (revision === generation.current) setLoading(false)
     }
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next) { generation.current++; setPreview('') }; setOpen(next) }}>
       <DialogTrigger asChild>
         <Button
           type="button"
@@ -413,6 +347,7 @@ export function AiGenerateDialog() {
         {dialogView === 'main' && (
           <div className="mt-4 space-y-5">
 
+            {templatesInvalid && <p role="alert" className="text-xs text-amber-600">本地 AI 模板数据无法读取，已保留原数据；暂时使用内置模板。</p>}
             {/* Template selection */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -487,9 +422,7 @@ export function AiGenerateDialog() {
                   AI 设置
                 </span>
                 <span className="flex items-center gap-1.5 text-[11px] text-(--muted-foreground)">
-                  {mode === 'local'
-                    ? `本地 Claude · ${LOCAL_MODELS.find((m) => m.value === localModel)?.label ?? localModel}`
-                    : `${providerCfg.label} · ${providerCfg.models.find((m) => m.value === currentModel)?.label ?? currentModel}`}
+                  {`${providerCfg.label} · ${providerCfg.models.find((m) => m.value === currentModel)?.label ?? currentModel}`}
                   <ChevronDown className={cn('size-3.5 shrink-0 transition-transform duration-200', settingsOpen && 'rotate-180')} />
                 </span>
               </button>
@@ -501,132 +434,23 @@ export function AiGenerateDialog() {
                 <div className="overflow-hidden">
                   <div className="space-y-4 border-t border-(--border)/70 px-3 pb-3 pt-3">
 
-                    {/* Mode */}
-                    <div className="grid grid-cols-2 gap-2 rounded-lg border border-(--border) p-1">
-                      <button type="button" onClick={() => setMode('api-key')}
-                        className={cn('flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors',
-                          mode === 'api-key' ? 'bg-(--accent-ui) text-white' : 'text-(--muted-foreground) hover:text-(--foreground)')}>
-                        <Sparkles className="size-3" />API Key
-                      </button>
-                      <button type="button" onClick={() => { setMode('local'); setError(''); checkProxy() }}
-                        className={cn('flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors',
-                          mode === 'local' ? 'bg-(--accent-ui) text-white' : 'text-(--muted-foreground) hover:text-(--foreground)')}>
-                        <Monitor className="size-3" />本地 Claude Code
-                      </button>
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-4 gap-1 rounded-lg border border-(--border) p-1">
+                        {ALL_PROVIDERS.map((pid) => {
+                          const pc = PROVIDERS.find((p) => p.id === pid)!
+                          return <button key={pid} type="button" onClick={() => setProvider(pid)}
+                            className={cn('rounded-md px-2 py-1.5 text-xs font-medium', provider === pid ? 'bg-(--accent-ui) text-white' : 'text-(--muted-foreground)')}>{pc.label}</button>
+                        })}
+                      </div>
+                      <p className="text-[11px] text-(--muted-foreground)">密钥从本机 front/.env 读取，修改后请重启本地服务；生成内容会发送至所选服务商。</p>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs">模型</Label>
+                        <Select value={currentModel} onValueChange={(v) => setApiModels((m) => ({ ...m, [provider]: v }))}>
+                          <SelectTrigger className="h-8 w-full text-xs"><SelectValue /></SelectTrigger>
+                          <SelectContent>{providerCfg.models.map((m) => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}</SelectContent>
+                        </Select>
+                      </div>
                     </div>
-
-                    {mode === 'api-key' ? (
-                      <div className="space-y-3">
-                        {/* Provider */}
-                        <div className="grid grid-cols-4 gap-1 rounded-lg border border-(--border) p-1">
-                          {ALL_PROVIDERS.map((pid) => {
-                            const pc = PROVIDERS.find((p) => p.id === pid)!
-                            return (
-                              <button key={pid} type="button"
-                                onClick={() => { setProvider(pid); setShowKey(false) }}
-                                className={cn('rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
-                                  provider === pid ? 'bg-(--accent-ui) text-white' : 'text-(--muted-foreground) hover:text-(--foreground)')}>
-                                {pc.label}
-                              </button>
-                            )
-                          })}
-                        </div>
-                        {/* Key */}
-                        <div className="space-y-1.5">
-                          <Label htmlFor="ai-api-key" className="text-xs">
-                            {providerCfg.label} API Key
-                            <a href={providerCfg.keyGuideUrl} target="_blank" rel="noreferrer"
-                              className="ml-2 text-[11px] text-(--accent-ui) hover:underline">
-                              获取 Key →
-                            </a>
-                          </Label>
-                          <div className="relative flex items-center">
-                            <input id="ai-api-key" type={showKey ? 'text' : 'password'}
-                              placeholder={providerCfg.keyPlaceholder}
-                              className="flex h-8 w-full rounded-md border border-(--border) bg-transparent px-3 pr-9 font-mono text-xs text-(--foreground) placeholder:text-(--muted-foreground) focus:outline-none focus:ring-1 focus:ring-(--accent-ui)"
-                              value={currentApiKey}
-                              onChange={(e) => setApiKeys((k) => ({ ...k, [provider]: e.target.value }))}
-                            />
-                            <button type="button" tabIndex={-1}
-                              className="absolute right-2.5 text-(--muted-foreground) hover:text-(--foreground)"
-                              onClick={() => setShowKey((v) => !v)}>
-                              {showKey ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-                            </button>
-                          </div>
-                          <p className="text-[11px] text-(--muted-foreground)">Key 仅保存在本地，不会上传服务器。</p>
-                        </div>
-                        {/* Model */}
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">模型</Label>
-                          <Select value={currentModel} onValueChange={(v) => setApiModels((m) => ({ ...m, [provider]: v }))}>
-                            <SelectTrigger className="h-8 w-full text-xs"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              {providerCfg.models.map((m) => (
-                                <SelectItem key={m.value} value={m.value} className="text-xs">{m.label}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                    ) : (
-                      /* Local mode */
-                      <div className="space-y-3">
-                        <div className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2.5">
-                          <p className="text-xs font-medium text-amber-600 dark:text-amber-400">⚠️ 需要本地开发环境</p>
-                          <p className="mt-1 text-[11px] leading-relaxed text-(--muted-foreground)">
-                            需克隆源码、安装依赖并单独运行代理服务。不熟悉命令行请使用{' '}
-                            <strong className="text-(--foreground)">API Key 模式</strong>。
-                          </p>
-                          <button type="button" className="mt-1 text-[11px] text-(--accent-ui) hover:underline"
-                            onClick={() => {
-                              setOpen(false)
-                              window.location.hash = '/docs'
-                              setTimeout(() => document.getElementById('ai')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 150)
-                            }}>
-                            查看本地模式使用说明 →
-                          </button>
-                        </div>
-                        {/* Proxy status */}
-                        <div className={cn('rounded-md border px-3 py-2 text-xs transition-colors',
-                          proxyStatus === 'ok' ? 'border-green-500/30 bg-green-500/5'
-                          : proxyStatus === 'error' ? 'border-red-500/30 bg-red-500/5'
-                          : 'border-(--border) bg-(--background)')}>
-                          <div className="flex items-start gap-2">
-                            {proxyStatus === 'checking' && <Loader2 className="mt-0.5 size-3.5 shrink-0 animate-spin text-(--muted-foreground)" />}
-                            {proxyStatus === 'ok' && <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-green-500" />}
-                            {proxyStatus === 'error' && <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-red-400" />}
-                            {proxyStatus === 'idle' && <Monitor className="mt-0.5 size-3.5 shrink-0 text-(--muted-foreground)" />}
-                            <div>
-                              {proxyStatus === 'checking' && <p className="text-(--muted-foreground)">正在检测代理状态…</p>}
-                              {proxyStatus === 'ok' && <p className="text-green-600 dark:text-green-400">代理运行中，可以生成内容。</p>}
-                              {proxyStatus === 'error' && (
-                                <p className="flex flex-wrap items-center gap-x-1.5 text-red-400">
-                                  <span>代理未启动：<code className="rounded bg-(--border)/50 px-1 font-mono">npm run proxy</code></span>
-                                  <button type="button" onClick={checkProxy}
-                                    className="inline-flex items-center gap-1 font-medium underline underline-offset-2 hover:no-underline">
-                                    <RefreshCw className="size-3" />重新检测
-                                  </button>
-                                </p>
-                              )}
-                              {proxyStatus === 'idle' && (
-                                <p className="text-(--muted-foreground)">需先运行：<code className="rounded bg-(--border)/50 px-1 font-mono">npm run proxy</code>（另开终端）</p>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label className="text-xs">模型</Label>
-                          <Select value={localModel} onValueChange={setLocalModel}>
-                            <SelectTrigger className="h-8 w-full text-xs"><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              {LOCAL_MODELS.map((m) => (
-                                <SelectItem key={m.value} value={m.value} className="text-xs">{m.label}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                    )}
 
                     {/* Raw prompt (advanced) */}
                     <div className="space-y-1.5 border-t border-(--border)/60 pt-3">
@@ -651,6 +475,26 @@ export function AiGenerateDialog() {
               </div>
             </div>
 
+            <label className="flex items-center gap-2 text-xs">处理方式
+              <select className="rounded border bg-transparent p-1" value={action} onChange={event => setAction(event.target.value as AiAction)}>
+                <option value="generate">按主题生成</option><option value="polish">润色当前正文</option><option value="summary">摘要当前正文</option><option value="rewrite">改写当前正文</option>
+              </select>
+            </label>
+            {action !== 'generate' && <p className="text-xs text-(--muted-foreground)">当前正文会发送给所选 AI 服务商。</p>}
+            {preview && <div className="space-y-2 rounded border p-2">
+              <p className="text-xs">生成结果预览</p>
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap text-xs">{preview}</pre>
+              <div className="flex gap-2">
+                {(['replace', 'append'] as const).map(choice => <Button key={choice} type="button" size="sm" onClick={() => {
+                  const current = editorView?.state.doc.toString() ?? state.markdown
+                  const result = applyAiResult(current, preview, choice)
+                  if (editorView) replaceDoc(editorView, result)
+                  else dispatch({ type: 'setMarkdown', payload: result })
+                  generation.current++; setPreview(''); setOpen(false)
+                }}>{choice === 'replace' ? '替换正文' : '追加到文末'}</Button>)}
+                <Button type="button" size="sm" variant="outline" onClick={() => setPreview('')}>放弃结果</Button>
+              </div>
+            </div>}
             {error && (
               <p className="rounded-md bg-red-500/10 px-3 py-2 text-sm text-red-400">{error}</p>
             )}
@@ -658,7 +502,7 @@ export function AiGenerateDialog() {
             <Button type="button" className="w-full gap-2" disabled={loading} onClick={handleGenerate}>
               {loading
                 ? <><Loader2 className="size-4 animate-spin" />生成中，请稍候…</>
-                : <><Wand2 className="size-4" />生成内容并填入编辑器</>}
+                : <><Wand2 className="size-4" />生成并预览</>}
             </Button>
           </div>
         )}

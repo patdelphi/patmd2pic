@@ -10,6 +10,10 @@ export type SharePayload = {
   headingColor: string | null
   accentColor: string | null
   splitMode: boolean
+  autoPagination?: boolean
+  splitHeadings?: boolean
+  headerText?: string
+  footerText?: string
   showPageNumbers: boolean
   watermark: {
     enabled: boolean
