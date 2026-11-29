@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { trackPageView } from '@/lib/analytics'
 import { requireLocalSession } from '@/state/localSession'
 import { editorSplitRatio } from '@/features/editor/editorSplitRatio'
+import { writeGuardedDraft } from '@/state/draftGuard'
 import {
   Dialog,
   DialogContent,
@@ -181,7 +182,7 @@ function AppLayout() {
               void (async () => {
                 try {
                   // 退出前保存编辑器中尚未进入防抖队列的正文。
-                  if (corruptDraft === null) localStorage.setItem('md2card_editor_state', JSON.stringify({ ...state, markdown: view?.state.doc.toString() ?? state.markdown }))
+                  if (corruptDraft === null) writeGuardedDraft(localStorage, 'md2card_editor_state', JSON.stringify({ ...state, markdown: view?.state.doc.toString() ?? state.markdown }))
                   const response = await fetch('/api/local-auth/logout', { method: 'POST', credentials: 'same-origin' })
                   if (!response.ok) throw new Error('退出失败')
                   window.location.reload()

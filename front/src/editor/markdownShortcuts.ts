@@ -92,7 +92,7 @@ export const markdownShortcutsExtension = Prec.high(
     { key: 'Mod-e',       run: toggleWrap('`') },
     { key: 'Mod-Shift-x', run: toggleWrap('~~') },
     { key: 'Mod-Shift-u', run: toggleWrap('<u>', '</u>') },
-    { key: 'Mod-Shift-m', run: toggleWrap('<mark>', '</mark>') },
+    { key: 'Mod-Shift-m', run: toggleWrap('==') },
     { key: 'Mod-k',       run: insertLink },
   ]),
 )

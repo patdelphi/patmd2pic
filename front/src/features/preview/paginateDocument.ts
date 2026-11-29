@@ -15,6 +15,9 @@ export async function paginateDocument(
 ): Promise<DocumentPage[]> {
   signal?.throwIfAborted()
   const result: DocumentPage[] = []
+  // 引用定义不显示，把它们附到每页以便跨页链接仍能解析。
+  const definitions = lex(source.replace(/\r\n?/g, '\n')).filter(token => token.type === 'def').map(token => token.raw.trim()).join('\n')
+  const withDefinitions = (content: string) => definitions && content.trim() ? `${content.trimEnd()}\n\n${definitions}\n` : content
   const sections = manualBreaks ? splitMarkdown(source) : [source.replace(/\r\n?/g, '\n')]
   for (const section of sections) {
     signal?.throwIfAborted()
@@ -24,10 +27,7 @@ export async function paginateDocument(
     if (blocks.map((block) => block.raw).join('') !== section) {
       throw new Error('Markdown 解析结果未保留完整正文')
     }
-    // 引用定义与正文跨页时渲染器无法解析，暂保持整段并标记超高。
-    if (tokens.some((token) => token.type === 'def')) {
-      blocks = [{ raw: section, splittable: false }]
-    }
+    blocks = blocks.filter((_block, index) => tokens[index]?.type !== 'def')
     const groups: (typeof blocks)[] = [[]]
     for (const block of blocks) {
       const current = groups[groups.length - 1]!
@@ -37,14 +37,14 @@ export async function paginateDocument(
     for (const group of groups) {
       const pages = await paginateBlocks(
         group,
-        (items) => fits(items.map((item) => item.raw).join('')),
+        (items) => fits(withDefinitions(items.map((item) => item.raw).join(''))),
         signal,
         async (item) => splitMarkdownBlock(item),
         (item) => item.breakBefore === true,
         mergeMarkdownContinuation,
       )
       result.push(...pages.map((page) => ({
-        content: page.blocks.map((block) => block.raw).join(''),
+        content: withDefinitions(page.blocks.map((block) => block.raw).join('')),
         oversize: page.oversize,
       })))
     }

@@ -4,10 +4,13 @@ import { marked } from 'marked'
 
 type InlineToken = { type: string; raw: string; text?: string }
 export type SourceToken = { type: string; raw: string; depth?: number; tokens?: InlineToken[]; items?: { raw: string }[]; ordered?: boolean; start?: number; rows?: unknown[] }
-export type MarkdownBlock = { raw: string; headingDepth?: number; splittable: boolean; kind?: 'code' | 'list' | 'inline' | 'table'; items?: string[]; inlineTokens?: InlineToken[]; orderedStart?: number; tableHeader?: string; breakBefore?: boolean; rowContinuation?: boolean; listContinuation?: boolean; listIdentity?: object }
+export type MarkdownBlock = { raw: string; headingDepth?: number; splittable: boolean; kind?: 'code' | 'list' | 'inline' | 'table'; items?: string[]; inlineTokens?: InlineToken[]; orderedStart?: number; tableHeader?: string; breakBefore?: boolean; rowContinuation?: boolean; listContinuation?: boolean; listIdentity?: object; highlightIdentity?: object; highlightContinuation?: boolean }
 
 /** 同一表格的相邻续段合并到一张卡片，避免重复表头成为数据行。 */
 export function mergeMarkdownContinuation(previous: MarkdownBlock, next: MarkdownBlock): MarkdownBlock | null {
+  if (next.highlightContinuation && previous.highlightIdentity && previous.highlightIdentity === next.highlightIdentity && previous.raw.endsWith('==') && next.raw.startsWith('==')) {
+    return { ...previous, raw: previous.raw.slice(0, -2) + next.raw.slice(2) }
+  }
   if (previous.kind === 'list' && next.kind === 'list' && next.listContinuation && previous.listIdentity && previous.listIdentity === next.listIdentity && previous.items?.length === 1 && next.items?.length === 1) {
     const pattern = /^( {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+)([^\n]*)(\n*)$/
     const left = previous.items[0]!.match(pattern); const right = next.items[0]!.match(pattern)
@@ -66,7 +69,7 @@ function splitTableRow(header: string, row: string): [string, string] | null {
       if (tokenStart < 0) break
       cursor = tokenStart + item.raw.length
       const from = positions[tokenStart]!
-      if (item.type !== 'text' || item.raw !== item.text || item.raw.length < 16 || /[\\`*_[\]<>!$|&]/.test(item.raw)) continue
+      if (item.type !== 'text' || item.raw !== item.text || item.raw.length < 16 || item.raw.includes('==') || /[\\`*_[\]<>!$|&]/.test(item.raw)) continue
       const parts = splitPlainText(item.raw)
       if (!parts) continue
       let position = parts[0].length
@@ -99,7 +102,7 @@ function splitListItem(raw: string): [string, string] | null {
     const from = content.indexOf(token.raw, cursor)
     if (from < 0) return null
     cursor = from + token.raw.length
-    if (token.type !== 'text' || token.raw !== token.text || token.raw.length < 16 || /[\\`*_[\]<>!$|&]/.test(token.raw)) continue
+    if (token.type !== 'text' || token.raw !== token.text || token.raw.length < 16 || token.raw.includes('==') || /[\\`*_[\]<>!$|&]/.test(token.raw)) continue
     const parts = splitPlainText(token.raw)
     if (!parts || token.raw.length <= longest) continue
     let position = parts[0].length
@@ -145,7 +148,7 @@ export function blocksFromTokens(tokens: readonly SourceToken[]): MarkdownBlock[
     const isCode = token.type === 'code' && splitFencedCode(token.raw) !== null
     const table = tableParts(token)
     const inlineItems = inline?.map((item) => item.raw)
-    const isInline = token.type === 'paragraph' && !token.raw.includes('$') && Boolean(inline && inline.length > 1 &&
+    const isInline = token.type === 'paragraph' && !token.raw.includes('$') && !token.raw.includes('==') && Boolean(inline && inline.length > 1 &&
       inlineItems?.join('') === token.raw && inline.every((item) => ['text', 'strong', 'em', 'codespan', 'link', 'del'].includes(item.type)))
     const items = token.type === 'list' ? token.items?.map((item) => item.raw) : undefined
     const isList = Boolean(items && items.length > 0 && items.join('') === token.raw &&
@@ -212,9 +215,20 @@ export function splitMarkdownBlock(block: MarkdownBlock): [MarkdownBlock, Markdo
       { raw: right.join(''), kind: 'list', items: right, splittable: true, orderedStart: nextStart },
     ]
   }
-  const parts = block.kind === 'code' ? splitFencedCode(block.raw) : splitPlainText(block.raw)
+  let parts = block.kind === 'code' ? splitFencedCode(block.raw) : splitPlainText(block.raw)
   if (!parts) return null
+  let highlightSplit = false
+  if (!block.kind && block.raw.includes('==')) {
+    // 分页后分别补齐高亮定界符，避免续页丢失高亮。
+    const markers = [...block.raw.matchAll(/(?<![\\=])==(?!=)/g)].map(match => match.index!)
+    if (markers.length % 2 || markers.some(index => parts![0].length === index + 1)) return null
+    if (markers.filter(index => index < parts![0].length).length % 2) {
+      parts = [`${parts[0]}==`, `==${parts[1]}`]
+      highlightSplit = true
+    }
+  }
   // 续页独立解析，行首数字或缩进可能被当作列表或代码块。
   if (!block.kind && /^(?:[ \t]*\n)*[ ]{0,3}\d{1,9}[.)][ \t]|^(?:[ \t]*\n)*(?: {4}|\t)/.test(parts[1])) return null
-  return parts.map((raw) => ({ raw, splittable: true, ...(block.kind ? { kind: block.kind } : {}) })) as [MarkdownBlock, MarkdownBlock]
+  const highlightIdentity = highlightSplit ? block.highlightIdentity ?? {} : block.highlightIdentity
+  return parts.map((raw, index) => ({ raw, splittable: true, ...(block.kind ? { kind: block.kind } : {}), ...(highlightIdentity ? { highlightIdentity } : {}), ...(index === 0 ? { breakBefore: block.breakBefore, highlightContinuation: block.highlightContinuation } : highlightSplit ? { breakBefore: true, highlightContinuation: true } : {}) })) as [MarkdownBlock, MarkdownBlock]
 }

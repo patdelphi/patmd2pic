@@ -62,6 +62,8 @@ export function AuthDialog({ open, defaultMode = 'signin', onOpenChange }: AuthD
 
   useEffect(() => {
     if (!open) return
+    // 每次重新打开对话框时同步恢复默认表单模式。
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMode(defaultMode)
     signInForm.reset()
     signUpForm.reset()

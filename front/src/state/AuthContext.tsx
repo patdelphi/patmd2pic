@@ -70,14 +70,11 @@ export function getAuthHeader(): Record<string, string> {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AppUser | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => Boolean(getToken()))
 
   useEffect(() => {
     const token = getToken()
-    if (!token) {
-      setLoading(false)
-      return
-    }
+    if (!token) return
     apiFetch<{ user: AppUser }>('/api/me', {
       headers: { Authorization: `Bearer ${token}` },
     })

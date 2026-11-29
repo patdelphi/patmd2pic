@@ -29,14 +29,22 @@ test('真实代码块拆页后保留语言和全部代码行', options, async ()
   assert.equal(codeTokens.map((token) => token.text).join('\n'), 'const a = 1\nconst b = 2\nconst c = 3\nconst d = 4')
 })
 
-test('真实引用定义不会被拆散', options, async () => {
-  const source = '[说明][target]\n\n[target]: https://example.com'
-  const pages = await paginateDocument(source, marked.lexer, async () => false)
-  assert.deepEqual(pages, [{ content: source, oversize: true }])
+test('引用式链接可以分页，每页都能解析定义', options, async () => {
+  const source = '[甲][target]\n\n[乙][target]\n\n[target]: https://example.com'
+  const pages = await paginateDocument(source, marked.lexer, async text => (text.match(/\[甲\]|\[乙\]/g) ?? []).length <= 1, undefined, false, false)
+  assert.equal(pages.length, 2);assert.ok(pages.every(page => !page.oversize))
+  for(const page of pages) assert.equal(marked.parse(page.content).includes('href="https://example.com"'), true)
+})
+
+test('长高亮文字跨页时保留每页完整的高亮语法', options, async () => {
+  const value='高亮内容'.repeat(25);const source=`==${value}==`
+  const pages=await paginateDocument(source,marked.lexer,async text=>text.length<=40,undefined,false,false)
+  assert.ok(pages.length>1);assert.ok(pages.every(page=>!page.oversize&&page.content.startsWith('==')&&page.content.endsWith('==')))
+  assert.equal(pages.map(page=>page.content.slice(2,-2)).join(''),value)
 })
 
 test('旧式回车换行文档可以按实际解析器分页', options, async () => {
-  const source = '第一段\r\r第二段\r===\r尾页'
+  const source = '第一段\r\r第二段\r\r===\r\r尾页'
   const pages = await paginateDocument(source, marked.lexer, async () => true)
   assert.deepEqual(pages.map((page) => page.content), ['第一段\n\n第二段', '尾页'])
 })

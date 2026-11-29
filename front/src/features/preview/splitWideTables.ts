@@ -22,6 +22,29 @@ function cellsOf(line: string): string[] {
 export function splitWideTables(markdown: string, cardWidth: number): string {
   const maxColumns = Math.max(2, Math.min(6, Math.floor((cardWidth - 40) / 90)))
   return marked.lexer(markdown).map(token => {
+    if (token.type === 'blockquote') {
+      const lines = token.raw.split('\n')
+      if (lines.some(line => line.trim() && !/^ {0,3}>/.test(line))) return token.raw
+      const inner = lines.map(line => line.replace(/^ {0,3}> ?/, '')).join('\n')
+      const transformed = splitWideTables(inner, cardWidth)
+      if (transformed === inner) return token.raw
+      return transformed.split('\n').map(line => line ? `> ${line}` : '>').join('\n')
+    }
+    if (token.type === 'list') {
+      let output = token.raw
+      for (const item of [...token.items].reverse()) {
+        const lines: string[] = item.raw.split('\n')
+        const prefix = lines[0]?.match(/^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/)?.[0]
+        if (!prefix || lines.slice(1).some(line => line.trim() && !line.startsWith(' '.repeat(prefix.length)))) continue
+        const inner = [lines[0]!.slice(prefix.length), ...lines.slice(1).map(line => line.trim() ? line.slice(prefix.length) : '')].join('\n')
+        const transformed = splitWideTables(inner, cardWidth)
+        if (transformed === inner) continue
+        const rebuilt = transformed.split('\n').map((line, index) => index === 0 ? prefix + line : line ? ' '.repeat(prefix.length) + line : '').join('\n')
+        const index = output.lastIndexOf(item.raw)
+        if (index >= 0) output = output.slice(0, index) + rebuilt + output.slice(index + item.raw.length)
+      }
+      return output
+    }
     if (token.type !== 'table' || token.header.length <= maxColumns) return token.raw
     const lines = token.raw.split('\n')
     const sourceRows = lines.slice(0, token.rows.length + 2).map(cellsOf)

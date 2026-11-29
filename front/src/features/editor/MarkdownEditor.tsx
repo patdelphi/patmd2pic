@@ -80,7 +80,14 @@ export function MarkdownEditor() {
     })
   }, [state.markdown, view])
 
-  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
+  // 切换路由或布局卸载编辑器时，提交防抖期间尚未同步的正文。
+  useEffect(() => () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+      if (view) dispatch({ type: 'setMarkdown', payload: view.state.doc.toString() })
+    }
+  }, [view, dispatch])
 
   // 页面退出或切到后台时同步保存编辑器当前值，不等待防抖计时器。
   useEffect(() => {
@@ -90,8 +97,8 @@ export function MarkdownEditor() {
         saveDraft(localStorage, 'md2card_editor_state', 'md2card_editor_ts',
           { ...state, markdown: view.state.doc.toString() }, getLocalEdit().timestamp)
         return true
-      } catch {
-        toast.error('草稿未能保存，请检查存储空间并导出备份')
+      } catch (error) {
+        toast.error(error instanceof Error && error.message.includes('其他标签页') ? error.message : '草稿未能保存，请检查存储空间并导出备份')
         return false
       }
     }
@@ -118,6 +125,7 @@ export function MarkdownEditor() {
       })
       if (timerRef.current) clearTimeout(timerRef.current)
       timerRef.current = setTimeout(() => {
+        timerRef.current = null
         dispatch({ type: 'setMarkdown', payload: v })
       }, 150)
     },
@@ -150,7 +158,7 @@ export function MarkdownEditor() {
             try { localStorage.setItem('md2card_editor_line_wrap', String(enabled)) } catch { /* 存储不可用时仅保留当前会话设置。 */ }
           }} />自动换行
         </label>
-        {!state.splitMode && /^={3,}\s*$/m.test(state.markdown) && (
+        {!state.splitMode && localStats.cards > 1 && (
           <button
             type="button"
             className="mr-auto rounded border border-amber-500/30 bg-amber-500/8 px-1.5 py-0.5 text-amber-600 transition-colors hover:bg-amber-500/15 dark:text-amber-400"

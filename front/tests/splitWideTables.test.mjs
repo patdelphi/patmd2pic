@@ -21,3 +21,13 @@ test('缺少单元格的合法 GFM 行按空单元格补齐', () => {
  const tables=marked.lexer(splitWideTables(source,320)).filter(token=>token.type==='table')
  assert.equal(tables.length,2);assert.deepEqual(tables.map(table=>table.rows[0].map(cell=>cell.text)),[['一','值',''],['一','','']])
 })
+
+test('引用块和列表内的宽表也拆分并保留容器', () => {
+ const table='| 名称 | A | B | C | D |\n| --- | --- | --- | --- | --- |\n| 一 | 甲 | 乙 | 丙 | 丁 |'
+ const quote=table.split('\n').map(line=>'> '+line).join('\n')
+ const list='- 项目\n\n'+table.split('\n').map(line=>'  '+line).join('\n')
+ for(const [source,kind] of [[quote,'blockquote'],[list,'list']]){
+  const output=splitWideTables(source,320);assert.notEqual(output,source);assert.equal(marked.lexer(output)[0].type,kind)
+  const html=marked.parse(output);assert.equal((html.match(/<table>/g)??[]).length,2);assert.equal((html.match(/<td>一<\/td>/g)??[]).length,2)
+ }
+})

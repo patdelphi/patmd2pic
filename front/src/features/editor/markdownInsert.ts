@@ -48,7 +48,7 @@ export function insertLinesAround(
 /** 将选中文字作为链接名称，选择地址占位符便于直接替换。 */
 export function insertMarkdownLink(view: EditorView) {
   const { from, to } = getSelection(view)
-  const label = view.state.sliceDoc(from, to).replace(/([\\\[\]])/g, '\\$1')
+  const label = view.state.sliceDoc(from, to).replace(/([\\[\]])/g, '\\$1')
   const text = `[${label}](url)`
   const start = from + label.length + 3
   view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: start, head: start + 3 } })

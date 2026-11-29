@@ -7,7 +7,7 @@ const lex = (s) => [{ type: 'paragraph', raw: s, tokens: [{ type: 'text', raw: s
 const fits = async (text) => [...text].length <= 4
 
 test('手动分页范围内进行自动分页并保留正文', async () => {
-  const pages = await paginateDocument('甲乙丙丁戊己\n===\n庚辛', lex, fits)
+  const pages = await paginateDocument('甲乙丙丁戊己\n\n===\n\n庚辛', lex, fits)
   assert.equal(pages.map((p) => p.content).join(''), '甲乙丙丁戊己庚辛')
   assert.equal(pages.at(-1).content, '庚辛')
   assert.ok(pages.every((p) => !p.oversize))
@@ -24,12 +24,12 @@ test('引用定义与使用位置保持在同一页，超高时提示', async ()
     { type: 'def', raw: '[ref]: https://example.com' },
   ]
   assert.deepEqual(await paginateDocument(source, () => tokens, async () => false), [
-    { content: source, oversize: true },
+    { content: source + '\n', oversize: true },
   ])
 })
 
 test('标题分页从二级标题开始新页，保留三级标题和手动分页', async () => {
-  const source = '引言\n\n## 第一章\n内容\n### 小节\n内容\n\n## 第二章\n正文\n===\n尾页'
+  const source = '引言\n\n## 第一章\n内容\n### 小节\n内容\n\n## 第二章\n正文\n\n===\n\n尾页'
   const lexHeadings = (section) => section === '尾页' ? [{ type: 'paragraph', raw: section }] : [
     { type: 'paragraph', raw: '引言\n\n' },
     { type: 'heading', depth: 2, raw: '## 第一章\n' },

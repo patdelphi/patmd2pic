@@ -360,7 +360,7 @@ export function DocsPage() {
                   { keys: ['⌘', 'E'],       label: '行内代码', note: '包裹 `…`' },
                   { keys: ['⌘', '⇧', 'X'], label: '删除线',  note: '包裹 ~~…~~' },
                   { keys: ['⌘', '⇧', 'U'], label: '下划线',  note: '包裹 <u>…</u>' },
-                  { keys: ['⌘', '⇧', 'M'], label: '高亮',    note: '包裹 <mark>…</mark>' },
+                  { keys: ['⌘', '⇧', 'M'], label: '高亮',    note: '包裹 ==…==' },
                 ]}
               />
 
@@ -396,7 +396,7 @@ export function DocsPage() {
             {/* ── 卡片分页 ── */}
             <Section id="splitting" title="卡片分页">
               <p className="text-sm leading-relaxed text-(--muted-foreground)">
-                在内容中单独写一行 <Code>===</Code> 即可将文章拆成多张卡片。
+                在 <Code>===</Code> 的上下各留一个空行，即可将文章拆成多张卡片。
                 需要在控制面板「布局与排版」中开启
                 <strong className="font-semibold text-(--foreground)">「横线拆分多卡片」</strong>。
               </p>
@@ -510,7 +510,7 @@ export function DocsPage() {
                   { syntax: '**文字**',  result: '粗体' },
                   { syntax: '*文字*',    result: '斜体' },
                   { syntax: '~~文字~~',  result: '删除线' },
-                  { syntax: '<mark>文字</mark>', result: '高亮；也支持 <u>下划线</u>' },
+                  { syntax: '==文字==', result: '高亮；也支持 <mark> 和 <u> 标签' },
                   { syntax: '`代码`',    result: '行内代码' },
                   { syntax: '$x^2$',    result: '行内公式；独立的 $$ 行包围块公式' },
                   { syntax: '```mermaid', result: 'Mermaid 流程图代码围栏' },

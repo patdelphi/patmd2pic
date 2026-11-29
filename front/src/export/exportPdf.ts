@@ -141,7 +141,8 @@ export async function exportMarkdownToA4Pdf(
   if (fullHeight === 0) {
     throw new Error('文档渲染失败，内容高度为 0')
   }
-  validateCaptureSize(A4_W, fullHeight, pixelRatio)
+  // 每次仅捕获一页，避免长文触发单张画布高度上限。
+  validateCaptureSize(A4_W, A4_H, pixelRatio)
   // 表头和富内容保持整体；表格正文逐行测量，允许长数据行跨页。
   const rootTop = container.getBoundingClientRect().top
   const intervals: { top: number; bottom: number }[] = []
@@ -160,29 +161,9 @@ export async function exportMarkdownToA4Pdf(
   }
   const cuts = findPageCuts(fullHeight, A4_H, intervals)
 
-  // ── capture full document as one image ───────────────────────────────────
-  // Briefly expand the wrapper so html-to-image can paint the full element.
+  // 用固定尺寸的裁切窗口逐页捕获，正文只渲染一次。
   wrapper.style.width = `${A4_W}px`
-  wrapper.style.height = `${fullHeight}px`
-
   const restore = inlineComputedColors(container)
-  let fullDataUrl: string
-  try {
-    fullDataUrl = await toPng(container, {
-      pixelRatio,
-      includeQueryParams: true,
-    })
-  } finally {
-    restore()
-    wrapper.style.width = '0px'
-    wrapper.style.height = '0px'
-  }
-
-  // ── slice into A4 pages using canvas ─────────────────────────────────────
-  const img = new Image()
-  img.src = fullDataUrl
-  await img.decode()
-
   const pages = cuts.length - 1
   const physW = A4_W * pixelRatio
   const physPageH = A4_H * pixelRatio
@@ -194,23 +175,28 @@ export async function exportMarkdownToA4Pdf(
     hotfixes: ['px_scaling'],
   })
 
-  for (let i = 0; i < pages; i++) {
+  try { for (let i = 0; i < pages; i++) {
+    const top = cuts[i]!
+    const sliceHeight = cuts[i + 1]! - top
+    wrapper.style.height = `${sliceHeight}px`
+    container.style.top = `-${top}px`
+    const dataUrl = await toPng(wrapper, { width: A4_W, height: sliceHeight, pixelRatio, includeQueryParams: true })
+    const img = new Image()
+    img.src = dataUrl
+    await img.decode()
     const canvas = document.createElement('canvas')
     canvas.width = physW
     canvas.height = physPageH
     const ctx = canvas.getContext('2d')!
     // 使用本段末行填充剩余页空白，再按安全边界绘制内容。
-    const top = Math.round(cuts[i]! * pixelRatio)
-    const bottom = Math.min(img.naturalHeight, Math.round(cuts[i + 1]! * pixelRatio))
-    const sliceHeight = bottom - top
     ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, physW, physPageH)
-    ctx.drawImage(img, 0, Math.max(0, bottom - 1), img.naturalWidth, 1, 0, 0, physW, physPageH)
-    ctx.drawImage(img, 0, top, img.naturalWidth, sliceHeight, 0, 0, physW, sliceHeight)
+    ctx.drawImage(img, 0, Math.max(0, img.naturalHeight - 1), img.naturalWidth, 1, 0, 0, physW, physPageH)
+    ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, 0, 0, physW, img.naturalHeight)
     const pageDataUrl = canvas.toDataURL('image/png')
 
     if (i > 0) pdf.addPage([A4_W, A4_H])
     pdf.addImage(pageDataUrl, 'PNG', 0, 0, A4_W, A4_H)
-  }
+  } } finally { restore(); container.style.top = '0'; wrapper.style.width = '0'; wrapper.style.height = '0' }
 
   pdf.save(fileName)
 

@@ -1,9 +1,10 @@
 /**
- * 按独立的 === 行拆分卡片，保留代码围栏内的正文。
+ * 按上下空行包围的 === 拆分卡片，保留标题下划线和代码围栏。
  */
 function classifyLines(source: string): { line: string; isBreak: boolean }[] {
   let fence: { marker: string; length: number } | null = null
-  return source.split(/\r\n?|\n/).map((line) => {
+  const lines = source.split(/\r\n?|\n/)
+  return lines.map((line, index) => {
     const match = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/)
     if (match) {
       const marker = match[1]![0]!
@@ -14,7 +15,9 @@ function classifyLines(source: string): { line: string; isBreak: boolean }[] {
         fence = null
       }
     }
-    return { line, isBreak: !fence && /^===\s*$/.test(line) }
+    const before = index === 0 || !lines[index - 1]!.trim()
+    const after = index === lines.length - 1 || !lines[index + 1]!.trim()
+    return { line, isBreak: !fence && /^===\s*$/.test(line) && before && after }
   })
 }
 

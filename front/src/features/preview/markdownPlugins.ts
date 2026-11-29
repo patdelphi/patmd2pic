@@ -5,6 +5,7 @@ import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { rehypeSafeMarkdown } from './sanitizeMarkdownTree.ts'
+import { remarkHighlight } from './remarkHighlight.ts'
 
 type Node = { type: string; value?: string; children?: Node[] }
 
@@ -25,5 +26,5 @@ function remarkCurrencyText() {
   }
 }
 
-export const markdownRemarkPlugins = [remarkGfm, remarkBreaks, remarkMath, remarkCurrencyText]
+export const markdownRemarkPlugins = [remarkGfm, remarkBreaks, remarkMath, remarkCurrencyText, remarkHighlight]
 export const markdownRehypePlugins = [rehypeRaw, rehypeSafeMarkdown, rehypeKatex]

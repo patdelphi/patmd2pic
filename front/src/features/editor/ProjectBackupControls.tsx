@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { useEditor, useEditorViewBridge } from '@/state/EditorContext'
 import type { EditorState } from '@/state/EditorContext'
 import { encodeProject, decodeProject } from '@/state/projectBackup'
+import { writeGuardedDraft } from '@/state/draftGuard'
 
 export function ProjectBackupControls() {
   const { state, dispatch, corruptDraft } = useEditor()
@@ -18,7 +19,7 @@ export function ProjectBackupControls() {
       const editor = decodeProject(await file.text())
       if (!window.confirm('导入项目将替换当前草稿，请确认已备份当前内容。继续吗？')) return
       // 先写入完整内容；配额不足时不会替换当前编辑器状态。
-      localStorage.setItem('md2card_editor_state', JSON.stringify(editor))
+      writeGuardedDraft(localStorage, 'md2card_editor_state', JSON.stringify(editor))
       dispatch({ type: 'loadCloud', payload: editor as Partial<EditorState> })
       toast.success('项目已导入')
     } catch (error) {

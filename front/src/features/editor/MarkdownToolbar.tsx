@@ -138,7 +138,7 @@ export function MarkdownToolbar() {
         className={btn}
         title="高亮 ⌘⇧M"
         aria-label="高亮 ⌘⇧M"
-        onClick={() => run(() => wrapSelection(view!, '<mark>', '</mark>'))}
+        onClick={() => run(() => wrapSelection(view!, '==', '=='))}
       >
         <Highlighter className="size-4" />
       </Button>
@@ -328,7 +328,7 @@ export function MarkdownToolbar() {
         className={btn}
         title="分割线 / 分页线"
         aria-label="分割线 / 分页线"
-        onClick={() => run(() => insertAtCursor(view!, '\n===\n'))}
+        onClick={() => run(() => insertAtCursor(view!, '\n\n===\n\n'))}
       >
         <Minus className="size-4" />
       </Button>

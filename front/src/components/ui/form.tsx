@@ -72,17 +72,14 @@ const FormLabel = React.forwardRef<
 })
 FormLabel.displayName = 'FormLabel'
 
-const FormControl = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
-  ({ children }, _ref) => {
-    const { error, formItemId, formMessageId } = useFormField()
-    return React.cloneElement(children as React.ReactElement<Record<string, unknown>>, {
-      id: formItemId,
-      'aria-describedby': error ? formMessageId : undefined,
-      'aria-invalid': !!error,
-    })
-  },
-)
-FormControl.displayName = 'FormControl'
+const FormControl = ({ children }: React.HTMLAttributes<HTMLDivElement>) => {
+  const { error, formItemId, formMessageId } = useFormField()
+  return React.cloneElement(children as React.ReactElement<Record<string, unknown>>, {
+    id: formItemId,
+    'aria-describedby': error ? formMessageId : undefined,
+    'aria-invalid': !!error,
+  })
+}
 
 const FormMessage = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HTMLParagraphElement>>(
   ({ className, children, ...props }, ref) => {

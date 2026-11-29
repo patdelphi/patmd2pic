@@ -67,6 +67,8 @@ export function WorkspaceSyncProvider({ children }: { children: ReactNode }) {
       activeUserRef.current = null
       remoteVersionRef.current = null
       clearTimeout(pushTimerRef.current)
+      // 清理时必须使最新的写入版本失效。
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       writeRevisionRef.current++
       pendingTemplatesRef.current = null
       writeQueue.invalidate()
@@ -107,6 +109,7 @@ export function WorkspaceSyncProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (corruptDraft !== null) return
     if (!user) {
+      // 用户退出时立即清理旧账户状态，避免显示其他账户内容。
       setReadyUserId(null)
       setCloudTemplates(null)
       setConflict(null)
@@ -166,6 +169,7 @@ export function WorkspaceSyncProvider({ children }: { children: ReactNode }) {
     if (corruptDraft !== null || !user || readyUserId !== user.id) return
 
     clearTimeout(pushTimerRef.current)
+    // 发起防抖写入前同步显示正在同步。
     setSyncStatus('syncing')
     const revision = ++writeRevisionRef.current
 

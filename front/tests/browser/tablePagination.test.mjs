@@ -113,6 +113,28 @@ test('A4 PDF 能将超长表格行按文字行拆到多页', {skip:!(url&&execut
  }finally{await browser.close()}
 })
 
+test('A4 长文可在 2 倍分辨率下逐页导出', {skip:!(url&&executablePath),timeout:180000},async()=>{
+ const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:'shell'})
+ try{
+  const page=await open(browser,'# 测试',733);const folder=await mkdtemp(join(tmpdir(),'md2pic-long-a4-'));const cdp=await page.createCDPSession();await cdp.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:folder})
+  const count=220;const source='# 长文\n\n'+('这是用于检查 A4 长文导出的测试段落。\n\n').repeat(count)
+  await page.evaluate(async markdown=>{const {exportMarkdownToA4Pdf}=await import('/src/export/exportPdf.ts');await exportMarkdownToA4Pdf(markdown,{'--card-bg':'#fff','--card-fg':'#111'}, {},2,'long-a4.pdf',false)},source)
+  for(let i=0;i<200;i++){if((await readdir(folder)).includes('long-a4.pdf')){const bytes=await readFile(join(folder,'long-a4.pdf'));assert.ok((bytes.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length>=8);return}await new Promise(resolve=>setTimeout(resolve,100))}
+  assert.fail('A4 PDF 未下载')
+ }finally{await browser.close()}
+})
+
+test('引用式链接长文自动分页并可导出卡片 PDF', {skip:!(url&&executablePath),timeout:90000},async()=>{
+ const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:'shell'})
+ try{
+  const source='[参考][id]\n\n'+('这是普通正文。\n\n'.repeat(80))+'[id]: https://example.com'
+  const page=await open(browser,source,733);assert.ok(await page.$$eval('.card-export-root',nodes=>nodes.length)>1)
+  assert.equal(await page.evaluate(()=>document.body.textContent.includes('该内容超出卡片')),false)
+  assert.equal(await page.$eval('.card-export-root .markdown-card-body a',node=>node.getAttribute('href')),'https://example.com')
+  await download(page,'卡片 PDF')
+ }finally{await browser.close()}
+})
+
 test('原文在小卡片分页后正文顺序和全文预览一致', {skip:!(url&&executablePath&&sample),timeout:90000},async()=>{
  const {default:puppeteer}=await import('puppeteer');const browser=await puppeteer.launch({executablePath,headless:true})
  try{

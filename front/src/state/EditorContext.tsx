@@ -21,6 +21,7 @@ import { isValidEditorPayload } from './validateEditorPayload'
 import { removeLegacyDefaultLogo } from './defaultLogo'
 import { normalizeFullHeight } from './fullHeightMode'
 import { exampleMarkdown } from './exampleMarkdown'
+import { initializeDraftGuard, removeGuardedDraft } from './draftGuard'
 import defaultLogoSvg from '@/assets/logo-1.svg?raw'
 
 const STORAGE_KEY = 'md2card_editor_state'
@@ -299,6 +300,7 @@ const EditorContext = createContext<EditorContextValue | null>(null)
 export function EditorProvider({ children }: { children: ReactNode }) {
   const [initial] = useState(() => {
     const saved = loadSavedState()
+    try { initializeDraftGuard(localStorage, STORAGE_KEY) } catch { /* 不可用时沿用草稿恢复提示。 */ }
     return { state: saved.state ?? initialEditorState, edit: { revision: 0, timestamp: 0 }, corruptRaw: saved.corruptRaw }
   })
   const [state, rawDispatch] = useReducer(reducer, initial.state)
@@ -323,6 +325,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         saveDraft(localStorage, STORAGE_KEY, STORAGE_TS_KEY, state, localEditRef.current.timestamp)
         setSavedAt(new Date())
       } catch (e) {
+        if (e instanceof Error && e.message.includes('其他标签页')) {
+          import('sonner').then(({ toast }) => toast.error(e.message, { id: 'draft-conflict', duration: Infinity }))
+        }
         if (e instanceof DOMException && e.name === 'QuotaExceededError') {
           import('sonner').then(({ toast }) =>
             toast.warning('本地存储空间不足，草稿未能保存。可尝试移除自定义 Logo 后重试。'),
@@ -334,9 +339,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }, [state, corruptDraft])
 
   const resetToDefault = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY)
-    setCorruptDraft(null)
-    dispatch({ type: 'resetToDefault' })
+    try {
+      removeGuardedDraft(localStorage, STORAGE_KEY)
+      setCorruptDraft(null)
+      dispatch({ type: 'resetToDefault' })
+    } catch (error) { import('sonner').then(({ toast }) => toast.error(error instanceof Error ? error.message : '草稿重置失败')) }
   }, [dispatch])
 
   const value = useMemo(

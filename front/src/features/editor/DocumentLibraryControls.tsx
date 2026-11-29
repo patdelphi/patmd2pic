@@ -7,6 +7,7 @@ import type { EditorState } from '@/state/EditorContext'
 import { isValidEditorPayload } from '@/state/validateEditorPayload'
 import { initialLibrary, switchDocument, duplicateDocument, addHistory, restoreHistory } from '@/state/documentLibrary'
 import type { DocumentLibrary, StoredEditor } from '@/state/documentLibrary'
+import { createDraftGuard, writeGuardedDraft } from '@/state/draftGuard'
 
 const KEY = 'md2card_document_library_v1'
 function readLibrary(state: EditorState): { value: DocumentLibrary; error: boolean } {
@@ -25,6 +26,7 @@ export function DocumentLibraryControls() {
   const { view } = useEditorViewBridge()
   const current = () => ({ ...state, markdown: view?.state.doc.toString() ?? state.markdown })
   const [initial] = useState(() => readLibrary(state))
+  const [libraryGuard] = useState(() => ({ current: (() => { try { return createDraftGuard(localStorage, KEY) } catch { return null } })() }))
   const [library, setLibrary] = useState(initial.value)
   const [libraryError, setLibraryError] = useState(initial.error)
   const active = library.documents.find(doc => doc.id === library.activeId)
@@ -32,15 +34,18 @@ export function DocumentLibraryControls() {
   function save(next: DocumentLibrary, editor?: StoredEditor) {
     if (libraryError || corruptDraft !== null) { toast.error('本地数据无法读取，请先备份并恢复'); return }
     let before: string | null = null
+    let libraryWritten = false
     try {
       before = localStorage.getItem(KEY)
-      localStorage.setItem(KEY, JSON.stringify(next))
-      if (editor) localStorage.setItem('md2card_editor_state', JSON.stringify(editor))
+      if (!libraryGuard.current) throw new Error('本地文档库不可用')
+      libraryGuard.current.write(JSON.stringify(next))
+      libraryWritten = true
+      if (editor) writeGuardedDraft(localStorage, 'md2card_editor_state', JSON.stringify(editor))
       setLibrary(next)
       if (editor) dispatch({ type: 'loadCloud', payload: editor as Partial<EditorState> })
-    } catch {
-      try { if (before === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, before) } catch { /* 保留现有数据，交由用户备份。 */ }
-      toast.error('本地存储失败，文档未切换；请导出备份并检查存储空间')
+    } catch (error) {
+      try { if (libraryWritten) { if (before === null) libraryGuard.current?.remove(); else libraryGuard.current?.write(before) } } catch { /* 保留其他页面的新数据。 */ }
+      toast.error(error instanceof Error && error.message.includes('其他标签页') ? error.message : '本地存储失败，文档未切换；请导出备份并检查存储空间')
     }
   }
 
@@ -74,13 +79,15 @@ export function DocumentLibraryControls() {
     <button type="button" className="underline mr-3" onClick={() => {
       const result = readLibrary(state)
       if (result.error) { toast.error('文档库仍无法读取'); return }
+      try { libraryGuard.current = createDraftGuard(localStorage, KEY) } catch { toast.error('文档库仍无法读取'); return }
       setLibrary(result.value); setLibraryError(false)
     }}>重新读取</button>
     <button type="button" data-library-reset className="underline" onClick={() => {
       if (!window.confirm('重建文档库会替换损坏数据，请确认已下载备份。继续吗？')) return
       try {
         const next = initialLibrary(current(), 'initial')
-        localStorage.setItem(KEY, JSON.stringify(next)); setLibrary(next); setLibraryError(false)
+        if (!libraryGuard.current) throw new Error('文档库不可用')
+        libraryGuard.current.write(JSON.stringify(next)); setLibrary(next); setLibraryError(false)
       } catch { toast.error('文档库恢复失败，请检查存储空间') }
     }}>重建文档库</button>
   </div>
