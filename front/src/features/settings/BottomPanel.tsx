@@ -10,6 +10,7 @@ import { BACKGROUND_PRESETS } from '@/themes/backgroundPresets'
 import { LIGHT_OVERLAYS } from '@/themes/lightOverlays'
 import { FONT_PRESETS } from '@/themes/fontPresets'
 import { splitMarkdown } from '@/features/preview/splitMarkdown'
+import { sameMarkdownContent } from '@/features/preview/sameMarkdownContent'
 import { trackEvent } from '@/lib/analytics'
 import { ProjectBackupControls } from '@/features/editor/ProjectBackupControls'
 import { DocumentLibraryControls } from '@/features/editor/DocumentLibraryControls'
@@ -104,7 +105,7 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
     setBusyCount((c) => c + 1)
     try {
       await requireLocalSession()
-      if (view && view.state.doc.toString() !== state.markdown) throw new Error('预览尚未更新，请稍后重试')
+      if (view && !sameMarkdownContent(view.state.doc.toString(), state.markdown)) throw new Error('预览尚未更新，请稍后重试')
       await fn()
     } catch (e) {
       console.error(e)
@@ -539,7 +540,7 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
             type="button"
             variant="secondary"
             className="w-full justify-start gap-2"
-            disabled={busy}
+            disabled={busyCount > 0}
             onClick={handleDownloadA4Pdf}>
             <FileText className="size-4" />
             A4 文档 PDF

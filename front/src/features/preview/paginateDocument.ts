@@ -40,6 +40,7 @@ export async function paginateDocument(
         (items) => fits(items.map((item) => item.raw).join('')),
         signal,
         async (item) => splitMarkdownBlock(item),
+        (item) => item.breakBefore === true,
       )
       result.push(...pages.map((page) => ({
         content: page.blocks.map((block) => block.raw).join(''),

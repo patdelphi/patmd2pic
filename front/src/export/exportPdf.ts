@@ -139,10 +139,10 @@ export async function exportMarkdownToA4Pdf(
     throw new Error('文档渲染失败，内容高度为 0')
   }
   validateCaptureSize(A4_W, fullHeight, pixelRatio)
-  // 逐行测量文字，图片、表格、代码块和图表作为整体，避免切断内容。
+  // 逐行测量文字；表格以表头和数据行为单位，其他富内容保持整体。
   const rootTop = container.getBoundingClientRect().top
   const intervals: { top: number; bottom: number }[] = []
-  const atomic = 'img, pre, table, svg, [data-diagram-state]'
+  const atomic = 'img, pre, thead, tr, svg, [data-diagram-state]'
   for (const el of container.querySelectorAll(atomic)) {
     if (el.parentElement?.closest(atomic)) continue
     const rect = el.getBoundingClientRect()

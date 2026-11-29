@@ -50,3 +50,61 @@ test('关闭手动分页时保留 Setext 一级标题', options, async () => {
   assert.equal(tokens[0].depth, 1)
   assert.equal(tokens[0].text, '标题')
 })
+
+test('长表格按数据行拆页，续页重复表头并保持全部单元格', async () => {
+  const source = '| 名称 | 说明 |\n| :--- | ---: |\n| 甲 | **粗体**和\\|符号 |\n| 乙 | [链接](https://example.com) |\n| 丙 | 最后一行 |'
+  const pages = await paginateDocument(source, marked.lexer, async content => {
+    const table = marked.lexer(content).find(token => token.type === 'table')
+    return (table?.rows.length ?? 0) <= 1
+  }, undefined, false, false)
+  assert.equal(pages.length, 3)
+  assert.ok(pages.every(page => !page.oversize))
+  const tables = pages.map(page => marked.lexer(page.content).find(token => token.type === 'table'))
+  assert.ok(tables.every(table => table && table.header[0].text === '名称' && table.align[1] === 'right'))
+  assert.deepEqual(tables.flatMap(table => table.rows.map(row => row[0].text)), ['甲','乙','丙'])
+  assert.match(pages[0].content, /\\\|符号/)
+})
+
+test('单行超大表格保留原文和超出提示', async () => {
+  const source = '| 名称 | 说明 |\n| --- | --- |\n| 甲 | 过长内容 |'
+  const pages = await paginateDocument(source, marked.lexer, async () => false, undefined, false, false)
+  assert.equal(pages.length, 1); assert.equal(pages[0].content, source); assert.equal(pages[0].oversize, true)
+})
+
+test('单个表格行超高时拆分长文本，保留各列文本与格式', async () => {
+  const textA = '甲内容'.repeat(25), textB = '乙内容'.repeat(25)
+  const source = `| 项目 | 说明 | 补充 |\n| --- | --- | --- |\n| **名称** | ${textA} | ${textB} |`
+  const pages = await paginateDocument(source, marked.lexer, async content => {
+    const table=marked.lexer(content).find(token=>token.type==='table')
+    return table.rows.every(row=>row.every(cell=>cell.text.length<=50))
+  }, undefined, false, false)
+  assert.ok(pages.length>1);assert.ok(pages.every(page=>!page.oversize))
+  const rows=pages.flatMap(page=>marked.lexer(page.content).find(token=>token.type==='table').rows)
+  assert.equal(rows.map(row=>row[0].text).join(''),'**名称**')
+  assert.equal(rows.map(row=>row[1].text).join(''),textA)
+  assert.equal(rows.map(row=>row[2].text).join(''),textB)
+})
+
+test('拆分跨页表格时不破坏转义竖线、链接或代码', async () => {
+ const content='安全文本'.repeat(30)
+ const source=`| 名称 | 说明 |\n| --- | --- |\n| [甲\\|乙](https://example.com) | \`代码\\|值\` ${content} |`
+ const pages=await paginateDocument(source,marked.lexer,async value=>{const t=marked.lexer(value).find(x=>x.type==='table');return t.rows[0][1].text.length<95},undefined,false,false)
+ assert.ok(pages.length>1);assert.ok(pages.every(page=>!page.oversize));assert.match(pages[0].content,/\[甲\\\|乙\]/);assert.match(pages[0].content,/`代码\\\|值`/)
+ const cells=pages.flatMap(page=>marked.lexer(page.content).find(x=>x.type==='table').rows).map(row=>row[1].text).join('')
+ assert.equal(cells.replace('`代码|值` ',''),content)
+})
+
+test('单个超长列表项按文字边界续页并保留加粗', async () => {
+ const first='甲内容'.repeat(35),last='乙内容'.repeat(35),source=`- ${first} **重点** ${last}`
+ const pages=await paginateDocument(source,marked.lexer,async value=>value.length<=150,undefined,false,false)
+ assert.ok(pages.length>1);assert.ok(pages.every(page=>!page.oversize))
+ const joined=pages.map(page=>marked.lexer(page.content)[0].items[0].text).join('')
+ assert.equal(joined.replace(/\s/g,''),`${first}**重点**${last}`)
+})
+
+test('跨页拆分表格行时，按列读取的文字顺序不变', async () => {
+ const a='甲'.repeat(120), b='乙'.repeat(120), source=`| 第一列 | 第二列 | 第三列 |\n| --- | --- | --- |\n| 名称 | ${a} | ${b} |`
+ const pages=await paginateDocument(source,marked.lexer,async value=>marked.lexer(value)[0].rows[0].map(cell=>cell.text).join('').length<130,undefined,false,false)
+ const actual=pages.flatMap(page=>marked.lexer(page.content)[0].rows).flatMap(row=>row.map(cell=>cell.text)).join('')
+ assert.equal(actual,`名称${a}${b}`)
+})

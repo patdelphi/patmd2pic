@@ -31,6 +31,26 @@ export const FONT_PRESETS: FontPreset[] = [
       '"YouYuan", "幼圆", "STYuanti", "Hiragino Maru Gothic ProN", "PingFang SC", system-ui, sans-serif',
   },
   {
+    id: 'kaiti', label: '楷体', sample: '楷',
+    fontFamily: '"KaiTi", "楷体", "Kaiti SC", "STKaiti", serif',
+  },
+  {
+    id: 'fangsong', label: '仿宋', sample: '仿',
+    fontFamily: '"FangSong", "仿宋", "STFangsong", "Songti SC", serif',
+  },
+  {
+    id: 'lishu', label: '隶书', sample: '隶',
+    fontFamily: '"LiSu", "隶书", "STLiti", "Songti SC", serif',
+  },
+  {
+    id: 'dengxian', label: '等线', sample: '等',
+    fontFamily: '"DengXian", "等线", "PingFang SC", sans-serif',
+  },
+  {
+    id: 'heiti', label: '经典黑体', sample: '黑',
+    fontFamily: '"SimHei", "黑体", "Heiti SC", "Microsoft YaHei", sans-serif',
+  },
+  {
     id: 'mono',
     label: '等宽',
     sample: 'M',

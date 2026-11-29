@@ -18,3 +18,10 @@ test('图片读取期间文档或光标变化时拒绝插入', () => {
   assert.equal(isImageTargetUnchanged(target, { doc: '乙', from: 1, to: 1 }), false)
   assert.equal(isImageTargetUnchanged(target, { doc: '甲', from: 0, to: 0 }), false)
 })
+
+// 逻辑内容一致时，Windows 换行不应被误判为待更新。
+test('Windows 换行与编辑器规范化后的换行内容等价', async () => {
+ const {sameMarkdownContent}=await import('../src/features/preview/sameMarkdownContent.ts')
+ assert.equal(sameMarkdownContent('甲\r\n乙\r丙','甲\n乙\n丙'),true)
+ assert.equal(sameMarkdownContent('甲\n乙','甲\n丙'),false)
+})

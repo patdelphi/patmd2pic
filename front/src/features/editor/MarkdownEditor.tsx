@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useEditor, useEditorViewBridge } from '@/state/EditorContext'
 import { splitMarkdown } from '@/features/preview/splitMarkdown'
+import { sameMarkdownContent } from '@/features/preview/sameMarkdownContent'
 import { lightEditorTheme } from '@/editor/editorTheme'
 import { markdownShortcutsExtension } from '@/editor/markdownShortcuts'
 import { MarkdownToolbar } from '@/features/editor/MarkdownToolbar'
@@ -63,7 +64,7 @@ export function MarkdownEditor() {
   // Compare against the editor's actual content to avoid spurious updates during typing.
   useEffect(() => {
     if (!view) return
-    if (view.state.doc.toString() === state.markdown) return
+    if (sameMarkdownContent(view.state.doc.toString(), state.markdown)) return
     if (timerRef.current) clearTimeout(timerRef.current)
     queueMicrotask(() => {
       setLocalStats({

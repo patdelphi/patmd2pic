@@ -6,6 +6,7 @@ export async function paginateBlocks<T>(
   fits: (blocks: T[]) => Promise<boolean>,
   signal?: AbortSignal,
   split?: (block: T) => Promise<[T, T] | null>,
+  breakBefore?: (block: T) => boolean,
 ): Promise<MeasuredPage<T>[]> {
   signal?.throwIfAborted()
   const pages: MeasuredPage<T>[] = []
@@ -15,6 +16,8 @@ export async function paginateBlocks<T>(
   while (pending.length) {
     const { block, depth } = pending.shift()!
     signal?.throwIfAborted()
+    // 续页表格必须从新卡片开始，避免重复表头被解析为数据行。
+    if (current.length && breakBefore?.(block)) { pages.push({ blocks: current, oversize: false }); current = [] }
     const candidate = [...current, block]
     const fitsCandidate = await fits(candidate)
     signal?.throwIfAborted()

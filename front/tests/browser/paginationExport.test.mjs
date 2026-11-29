@@ -196,7 +196,7 @@ test('无法拆分的超高表格显示警告并阻止截断导出', { skip: app
       else void request.abort()
     })
     await page.evaluateOnNewDocument(() => localStorage.setItem('md2card_editor_state', JSON.stringify({
-      markdown: '|名称|数值|\n|---|---|\n' + '|项目|数值|\n'.repeat(100), cardWidth: 320, cardHeight: 320,
+      markdown: '|名称|数值|\n|---|---|\n|项目|**' + '超长内容'.repeat(500) + '**|', cardWidth: 320, cardHeight: 320,
       autoPagination: true, splitMode: false, lockRatio35: false,
       logo: { dataUrl: null, position: 'top-right', size: 40, radius: 20, opacity: 1 },
     })))
@@ -207,7 +207,7 @@ test('无法拆分的超高表格显示警告并阻止截断导出', { skip: app
       perCardDisabled: document.querySelector('button[aria-label="下载这张卡片"]')?.disabled,
       exportDisabled: [...document.querySelectorAll('button')].find(button => button.textContent.includes('下载 PNG'))?.disabled,
     }))
-    assert.equal(state.rowCount, 101)
+    assert.equal(state.rowCount, 2)
     assert.equal(state.perCardDisabled, true)
     assert.equal(state.exportDisabled, true)
   } finally { await browser.close() }

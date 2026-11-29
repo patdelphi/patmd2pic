@@ -22,6 +22,7 @@ import {
   insertAtCursor,
   insertLinesAround,
   insertMarkdownLink,
+  replaceDoc,
   wrapSelection,
 } from '@/features/editor/markdownInsert'
 import { Button } from '@/components/ui/button'
@@ -34,6 +35,7 @@ import { compressImage } from '@/features/editor/imageCompression'
 import { findLocalImageSpans, matchDirectoryImage } from '@/features/editor/relativeImages'
 import { addCoverPage, addEndPage } from '@/features/editor/coverPages'
 import { splitMarkdown } from '@/features/preview/splitMarkdown'
+import { exampleMarkdown } from '@/state/exampleMarkdown'
 
 const btn = 'h-8 w-8 shrink-0 p-0'
 
@@ -314,6 +316,13 @@ export function MarkdownToolbar() {
         <Minus className="size-4" />
       </Button>
       <div className="ml-auto flex items-center gap-1.5 pl-2">
+        <button type="button" aria-label="加载示例" className="rounded border px-2 py-1 text-xs" onClick={() => {
+          if (!view) return
+          const current = view.state.doc.toString()
+          if (current.trim() && current !== exampleMarkdown && !window.confirm('加载示例将替换当前正文，继续吗？')) return
+          replaceDoc(view, exampleMarkdown)
+          dispatch({ type: 'setFullHeight', payload: true })
+        }}>示例</button>
         <AiGenerateDialog />
         <SnippetMenu />
       </div>

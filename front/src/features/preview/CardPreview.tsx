@@ -11,6 +11,7 @@ import { useMeasuredPages } from '@/features/preview/useMeasuredPages'
 import { findCardOverride } from '@/features/preview/cardOverrides'
 import { CardStyleControls } from '@/features/preview/CardStyleControls'
 import { normalizeTableLineBreaks } from '@/features/preview/normalizeTableLineBreaks'
+import { sameMarkdownContent } from '@/features/preview/sameMarkdownContent'
 
 export function CardPreview({
   cardRefs,
@@ -51,7 +52,7 @@ export function CardPreview({
   } = state
 
   // 编辑器正文采用防抖更新；导出前检查预览是否仍落后。
-  const isPreviewStale = useCallback(() => Boolean(view && view.state.doc.toString() !== markdown), [view, markdown])
+  const isPreviewStale = useCallback(() => Boolean(view && !sameMarkdownContent(view.state.doc.toString(), markdown)), [view, markdown])
 
   const renderMarkdown = useMemo(() => normalizeTableLineBreaks(markdown), [markdown])
   const manualSegments = useMemo(() => {

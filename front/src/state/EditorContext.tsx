@@ -20,6 +20,7 @@ import { saveDraft } from './saveDraft'
 import { isValidEditorPayload } from './validateEditorPayload'
 import { removeLegacyDefaultLogo } from './defaultLogo'
 import { normalizeFullHeight } from './fullHeightMode'
+import { exampleMarkdown } from './exampleMarkdown'
 import defaultLogoSvg from '@/assets/logo-1.svg?raw'
 
 const STORAGE_KEY = 'md2card_editor_state'
@@ -93,50 +94,8 @@ const XHS_HEIGHT = Math.round((XHS_WIDTH * 5) / 3)
 const SQUARE_SIZE = XHS_WIDTH
 const STORY_HEIGHT = Math.round((XHS_WIDTH * 16) / 9)
 
-const defaultMarkdown = `# MD2Card 使用入门
-
-> 把 Markdown 变成精美图片或 PDF，三步搞定
-
-**粘贴文字 → 选主题 → 导出图片**，就这么简单。
-
----
-
-## 文字格式
-
-支持常见 Markdown 语法，也可以用工具栏或快捷键快速插入：
-
-- **粗体** \`⌘B\` *斜体* \`⌘I\` \`行内代码\` \`⌘E\`
-- ~~删除线~~ \`⌘⇧X\` <u>下划线</u> \`⌘⇧U\` <mark>高亮</mark> \`⌘⇧M\`
-- 插入链接 \`⌘K\`，有选区时自动包成 \`[文字](url)\`
-
-## 多卡片分页
-
-在内容中单独写一行 \`===\` 即可拆成多张卡片。
-在左侧控制面板开启「横线拆分多卡片」后生效。
-
-===
-
-# 导出卡片
-
-## 导出格式
-
-| 格式 | 说明 |
-| --- | --- |
-| PNG 单图 | 逐张高清导出，随处粘贴使用 |
-| 全部打包 | 批量下载 ZIP，多张一次搞定 |
-| A4 PDF | 双栏排版，适合做课件或资料 |
-
-## 样式自定义
-
-右下角控制面板可以调整：**主题配色** / **字体大小** /
-**背景与叠加层** / **Logo 与水印** / **卡片尺寸**。
-
----
-
-💡 **提示**：草稿会保存在当前浏览器，请定期导出 Markdown 备份。`
-
 export const initialEditorState: EditorState = {
-  markdown: defaultMarkdown,
+  markdown: exampleMarkdown,
   cardThemeId: 'xhs-pro',
   appTheme: 'dark',
   cardWidth: XHS_WIDTH,
@@ -147,7 +106,7 @@ export const initialEditorState: EditorState = {
   overlayId: 'none',
   splitMode: true,
   autoPagination: false,
-  fullHeight: false,
+  fullHeight: true,
   splitHeadings: false,
   headerText: '',
   footerText: '',

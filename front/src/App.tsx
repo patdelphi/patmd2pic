@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { BookOpen, Check, Eye, FileEdit, Home, LogOut, Moon, RotateCcw, Settings2, Sun } from 'lucide-react'
+import { BookOpen, Check, Eye, FileEdit, LogOut, Moon, RotateCcw, Settings2, Sun } from 'lucide-react'
 import { useMediaQuery } from '@/lib/useMediaQuery'
 import { Toaster, toast } from 'sonner'
 import { saveAs } from 'file-saver'
@@ -14,7 +14,6 @@ import { MarkdownEditor } from '@/features/editor/MarkdownEditor'
 import { CardPreview } from '@/features/preview/CardPreview'
 import { BottomPanel } from '@/features/settings/BottomPanel'
 import { DocsPage } from '@/pages/DocsPage'
-import Landing from '@/pages/Landing/Landing'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { cn } from '@/lib/utils'
 import { trackPageView } from '@/lib/analytics'
@@ -120,11 +119,14 @@ function AppLayout() {
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <SaveIndicator />
             <a
-              href="#/"
+              href="https://github.com/patdelphi/patmd2pic"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="GitHub"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-(--border) bg-(--card-shell)/70 px-2.5 text-sm text-(--muted-foreground) transition-colors hover:border-(--accent-ui)/30 hover:bg-(--surface-wash) hover:text-(--foreground)"
             >
-              <Home className="size-3.5" />
-              <span className="hidden sm:inline">官网</span>
+              <svg className="size-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.36c-2.23.48-2.7-.94-2.7-.94-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.82 1.22.82.71 1.21 1.87.86 2.33.66.07-.52.28-.86.51-1.06-1.78-.2-3.64-.89-3.64-3.95 0-.88.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82A7.6 7.6 0 0 1 8 3.69c.68 0 1.36.09 2 .27 1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.37c0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" /></svg>
+              <span className="hidden sm:inline">GitHub</span>
             </a>
             <a
               href="#/docs"
@@ -267,10 +269,7 @@ function AppRouter() {
   }, [hash])
 
   if (hash === '#/docs') return <DocsPage />
-  if (hash === '#/app') return <AppLayout />
-  // VITE_LANDING_ENABLED=true to show the landing page (hosted service).
-  // Default (unset / false): go straight to the editor for self-hosted deployments.
-  if (import.meta.env.VITE_LANDING_ENABLED === 'true') return <Landing />
+  // 根地址及旧首页入口统一显示编辑器。
   return <AppLayout />
 }
 

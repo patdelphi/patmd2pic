@@ -8,8 +8,10 @@ import { BrandMark } from '@/components/BrandMark'
 // ── TOC definition ────────────────────────────────────────────────────────────
 
 const TOC = [
+  { id: 'start', label: '开始使用' },
   { id: 'shortcuts', label: '快捷键' },
   { id: 'splitting', label: '卡片分页' },
+  { id: 'appearance', label: '外观设置' },
   { id: 'export',    label: '导出格式' },
   { id: 'images',    label: '图片处理' },
   { id: 'saving',    label: '本地保存' },
@@ -321,8 +323,7 @@ export function DocsPage() {
                 使用文档
               </h1>
               <p className="mt-4 max-w-2xl text-base leading-7 text-(--muted-foreground)">
-                MD2Card 是一款把 Markdown 转换为图片、PDF 的在线工具，支持多主题和样式自定义。
-                本页收录了快捷键、功能说明和常见问题。
+                MD2Card 将 Markdown 转换为图片和 PDF。编辑、预览和导出在浏览器中完成，支持本地运行和授权访问。
               </p>
               <div className="mt-6 grid gap-3 text-sm sm:grid-cols-3">
                 {['Markdown 写作', '样式与导出', 'AI 生成'].map((item) => (
@@ -332,6 +333,14 @@ export function DocsPage() {
                 ))}
               </div>
             </div>
+
+            <Section id="start" title="开始使用">
+              <BulletCard items={[
+                { title: '登录', body: '输入部署时配置的 20 位授权码。首次打开且没有本地草稿时，编辑器会显示示例文档。' },
+                { title: '编辑', body: '输入 Markdown 或粘贴内容；编辑器底部可开启或关闭自动换行。工具栏的「示例」可重新加载示例，替换已有正文前会确认。' },
+                { title: '预览与导出', body: '选择主题和版式，检查预览后下载。预览区支持滚动；内容过长时可使用全文自适应高度或自动分页。' },
+              ]} />
+            </Section>
 
             {/* ── 快捷键 ── */}
             <Section id="shortcuts" title="快捷键">
@@ -361,7 +370,7 @@ export function DocsPage() {
                   {
                     keys: ['⌘', 'K'],
                     label: '插入链接',
-                    note: '有选区 → [选区](url)，光标跳到 URL；无选区 → 光标在标签位置',
+                    note: '有选区时保留选中文字，并选中 URL 占位符。',
                   },
                 ]}
               />
@@ -392,7 +401,7 @@ export function DocsPage() {
                 <strong className="font-semibold text-(--foreground)">「横线拆分多卡片」</strong>。
               </p>
               <p className="text-sm leading-relaxed text-(--muted-foreground)">
-                也可开启「按卡片高度自动分页」，或选择「全文自适应高度（单张图片）」将正文显示为一张自动增高的图片。浏览器画布超限时请降低分辨率或拆分内容。
+                也可开启「按卡片高度自动分页」，表格会按行拆分并在续页重复表头；单行过长时会尝试拆分普通文本。选择「全文自适应高度（单张图片）」可显示为一张自动增高的图片。浏览器画布超限时请降低分辨率或拆分内容。
               </p>
               <div className="app-panel overflow-hidden">
                 <div className="app-panel-titlebar border-b border-(--border) px-4 py-2 text-[11px] font-semibold uppercase tracking-widest text-(--muted-foreground)">
@@ -406,6 +415,15 @@ export function DocsPage() {
                   <span>这里是第二张的正文内容……</span>
                 </pre>
               </div>
+            </Section>
+
+            <Section id="appearance" title="外观设置">
+              <BulletCard items={[
+                { title: '主题与字体', body: '选择主题、字体、字号、文字与强调色；部分字体依赖当前设备已安装的字体。' },
+                { title: '背景与光影', body: '可选择背景和光影效果，也可以不使用光影；效果会显示在预览和导出中。' },
+                { title: '尺寸与装饰', body: '支持预设和自定义尺寸、页眉页脚、页码、Logo 和自定义水印；可保存样式预设。' },
+                { title: '逐卡样式', body: '手动分页时可为单张卡片设置主题、背景和页眉页脚；自动分页及全文模式使用全局样式。' },
+              ]} />
             </Section>
 
             {/* ── 导出格式 ── */}
@@ -429,7 +447,7 @@ export function DocsPage() {
                 <ExportCard
                   format="A4 PDF"
                   badge="文档排版"
-                  desc="按文档宽度渲染正文并切分为 A4 页面，适合打印或归档。"
+                  desc="按文档宽度渲染正文并切分为 A4 页面，长表格可在行间分页；与卡片分页独立。"
                 />
                 <ExportCard
                   format="SVG"
@@ -467,8 +485,10 @@ export function DocsPage() {
               <BulletCard items={[
                 {
                   title: '自动保存',
-                  body: '内容和配置每隔约 1.5 秒自动保存到浏览器本地存储（localStorage），刷新或重新打开标签页后仍保留。',
+                  body: '正文和设置保存在当前浏览器；切换设备或清除浏览器数据后无法自动恢复。请定期导出 Markdown 或备份项目。',
                 },
+                { title: '多文档与历史', body: '控制面板可新建、复制、切换和重命名本地文档，并保存和恢复历史版本。' },
+                { title: '项目备份', body: '使用「备份项目」下载正文及设置，使用「导入项目」恢复；导入前会确认。' },
                 {
                   title: '重置',
                   body: '顶栏「重置」按钮会清除所有本地内容和配置，恢复到初始示例状态，此操作不可撤销。',
@@ -490,6 +510,7 @@ export function DocsPage() {
                   { syntax: '**文字**',  result: '粗体' },
                   { syntax: '*文字*',    result: '斜体' },
                   { syntax: '~~文字~~',  result: '删除线' },
+                  { syntax: '<mark>文字</mark>', result: '高亮；也支持 <u>下划线</u>' },
                   { syntax: '`代码`',    result: '行内代码' },
                   { syntax: '$x^2$',    result: '行内公式；独立的 $$ 行包围块公式' },
                   { syntax: '```mermaid', result: 'Mermaid 流程图代码围栏' },
@@ -497,6 +518,7 @@ export function DocsPage() {
                   { syntax: '> 文字',    result: '引用块' },
                   { syntax: '- 文字',    result: '无序列表' },
                   { syntax: '1. 文字',   result: '有序列表' },
+                  { syntax: '- [x] 任务', result: '任务清单；支持 GFM 表格与脚注' },
                   { syntax: '---',       result: '水平分隔线' },
                   { syntax: '===',       result: '卡片分页线（需开启拆分）' },
                 ].map(({ syntax, result }, i) => (
@@ -512,6 +534,7 @@ export function DocsPage() {
                   </div>
                 ))}
               </div>
+              <Tip>扩展公式使用 <Code>$...$</Code> 或独立行的 <Code>$$</Code>；金额中的美元符号与公式可能产生歧义，可写成 <Code>\$</Code>。ECharts 代码块使用 JSON 配置；不支持执行 JavaScript 函数。</Tip>
             </Section>
 
             {/* ── AI 生成 ── */}
@@ -519,11 +542,11 @@ export function DocsPage() {
               <p className="text-sm leading-relaxed text-(--muted-foreground)">
                 点击编辑器工具栏的 <strong className="text-(--foreground)">AI 生成</strong> 按钮，
                 输入主题或问题，可生成内容并预览，再选择替换正文或追加。
-                密钥由本机服务读取环境配置。
+                AI 需要服务端配置对应服务商密钥。
               </p>
 
               <div className="app-panel px-4 py-3 text-sm leading-relaxed text-(--muted-foreground)">
-                将 <Code>front/sample.env</Code> 复制为 <Code>front/.env</Code>，填写所需服务商密钥，然后重启本地服务。密钥不应以 <Code>VITE_</Code> 开头，也不要提交到 Git。生成时正文与提示词会发送给所选服务商。
+                本地运行时，将 <Code>front/sample.env</Code> 复制为 <Code>front/.env</Code> 并填写密钥；Cloudflare 部署时使用 Worker Secret。密钥不要以 <Code>VITE_</Code> 开头或提交到 Git。使用 AI 时，输入的正文和提示词会发送给所选服务商。
               </div>
             </Section>
 
