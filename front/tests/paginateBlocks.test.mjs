@@ -53,3 +53,22 @@ test('拆分失败保留原块，拆分期间取消不会发布结果', async ()
     return ['abc', 'def']
   }), { name: 'AbortError' })
 })
+
+test('当前页剩余空间优先容纳可拆分内容，再将其余内容放到续页', async () => {
+  const split = async block => block.length > 1 ? [block.slice(0, Math.floor(block.length / 2)), block.slice(Math.floor(block.length / 2))] : null
+  const pages = await paginateBlocks(['abc', 'defgh'], measure, undefined, split)
+  assert.deepEqual(pages, [{ blocks: ['abc', 'de'], oversize: false }, { blocks: ['fgh'], oversize: false }])
+})
+
+test('剩余空间不足且内容无法拆分时，整块移到下一页', async () => {
+  const pages = await paginateBlocks(['abcd', 'xyz'], measure, undefined, async () => null)
+  assert.deepEqual(pages, [{ blocks: ['abcd'], oversize: false }, { blocks: ['xyz'], oversize: false }])
+})
+
+test('表格续段可以并入当前页时合并，避免半页留白和重复表头', async () => {
+ const split = async block => block.rows.length>1 ? [{rows:block.rows.slice(0,Math.floor(block.rows.length/2)),continued:block.continued},{rows:block.rows.slice(Math.floor(block.rows.length/2)),continued:true}] : null
+ const fits = async blocks => blocks.reduce((n,block)=>n+1+block.rows.length,0)<=4
+ const merge = (left,right) => ({rows:[...left.rows,...right.rows],continued:left.continued})
+ const pages=await paginateBlocks([{rows:['甲','乙','丙','丁']}],fits,undefined,split,block=>block.continued,merge)
+ assert.deepEqual(pages.map(page=>page.blocks.map(block=>block.rows)),[[['甲','乙','丙']],[['丁']]])
+})

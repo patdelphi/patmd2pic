@@ -4,7 +4,22 @@ import { marked } from 'marked'
 
 type InlineToken = { type: string; raw: string; text?: string }
 export type SourceToken = { type: string; raw: string; depth?: number; tokens?: InlineToken[]; items?: { raw: string }[]; ordered?: boolean; start?: number; rows?: unknown[] }
-export type MarkdownBlock = { raw: string; headingDepth?: number; splittable: boolean; kind?: 'code' | 'list' | 'inline' | 'table'; items?: string[]; inlineTokens?: InlineToken[]; orderedStart?: number; tableHeader?: string; breakBefore?: boolean }
+export type MarkdownBlock = { raw: string; headingDepth?: number; splittable: boolean; kind?: 'code' | 'list' | 'inline' | 'table'; items?: string[]; inlineTokens?: InlineToken[]; orderedStart?: number; tableHeader?: string; breakBefore?: boolean; rowContinuation?: boolean; listContinuation?: boolean; listIdentity?: object }
+
+/** 同一表格的相邻续段合并到一张卡片，避免重复表头成为数据行。 */
+export function mergeMarkdownContinuation(previous: MarkdownBlock, next: MarkdownBlock): MarkdownBlock | null {
+  if (previous.kind === 'list' && next.kind === 'list' && next.listContinuation && previous.listIdentity && previous.listIdentity === next.listIdentity && previous.items?.length === 1 && next.items?.length === 1) {
+    const pattern = /^( {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+)([^\n]*)(\n*)$/
+    const left = previous.items[0]!.match(pattern); const right = next.items[0]!.match(pattern)
+    if (!left || !right || left[1] !== right[1]) return null
+    const raw = `${left[1]}${left[2]}${right[2]}${right[3]}`
+    return { ...previous, raw, items: [raw], splittable: true }
+  }
+  if (previous.kind !== 'table' || next.kind !== 'table' || !next.breakBefore || next.rowContinuation || !previous.tableHeader || previous.tableHeader !== next.tableHeader || !previous.items || !next.items) return null
+  const items = [...previous.items, ...next.items]
+  const suffix = next.raw.match(/\n*$/)?.[0] ?? ''
+  return { raw: `${previous.tableHeader}\n${items.join('\n')}${suffix}`, kind: 'table', tableHeader: previous.tableHeader, items, splittable: true, breakBefore: previous.breakBefore, rowContinuation: previous.rowContinuation }
+}
 
 /** 仅处理解析器确认的普通 GFM 表格，按原文行保留转义和对齐标记。 */
 function tableParts(token: SourceToken): { header: string; rows: string[] } | null {
@@ -152,7 +167,7 @@ export function splitMarkdownBlock(block: MarkdownBlock): [MarkdownBlock, Markdo
   if (block.kind === 'table' && block.tableHeader && block.items && block.items.length === 1) {
     const rows = splitTableRow(block.tableHeader, block.items[0]!)
     if (!rows) return null
-    return rows.map((row, index) => ({ raw: `${block.tableHeader}\n${row}\n`, kind: 'table' as const, tableHeader: block.tableHeader, items: [row], splittable: true, breakBefore: index > 0 || block.breakBefore })) as [MarkdownBlock, MarkdownBlock]
+    return rows.map((row, index) => ({ raw: `${block.tableHeader}\n${row}\n`, kind: 'table' as const, tableHeader: block.tableHeader, items: [row], splittable: true, breakBefore: index > 0 || block.breakBefore, rowContinuation: index > 0 || block.rowContinuation })) as [MarkdownBlock, MarkdownBlock]
   }
   if (block.kind === 'table' && block.tableHeader && block.items && block.items.length > 1) {
     const middle = Math.floor(block.items.length / 2)
@@ -160,7 +175,7 @@ export function splitMarkdownBlock(block: MarkdownBlock): [MarkdownBlock, Markdo
     const right = block.items.slice(middle)
     const suffix = block.raw.match(/\n*$/)?.[0] ?? ''
     return [
-      { raw: `${block.tableHeader}\n${left.join('\n')}\n`, kind: 'table', tableHeader: block.tableHeader, items: left, splittable: true, breakBefore: block.breakBefore },
+      { raw: `${block.tableHeader}\n${left.join('\n')}\n`, kind: 'table', tableHeader: block.tableHeader, items: left, splittable: true, breakBefore: block.breakBefore, rowContinuation: block.rowContinuation },
       { raw: `${block.tableHeader}\n${right.join('\n')}${suffix}`, kind: 'table', tableHeader: block.tableHeader, items: right, splittable: true, breakBefore: true },
     ]
   }
@@ -180,7 +195,8 @@ export function splitMarkdownBlock(block: MarkdownBlock): [MarkdownBlock, Markdo
   if (block.kind === 'list' && block.items?.length === 1) {
     const parts = splitListItem(block.items[0]!)
     if (!parts) return null
-    return parts.map((raw, index) => ({ raw, kind: 'list' as const, items: [raw], splittable: true, orderedStart: block.orderedStart, breakBefore: index > 0 || block.breakBefore })) as [MarkdownBlock, MarkdownBlock]
+    const listIdentity = block.listIdentity ?? {}
+    return parts.map((raw, index) => ({ raw, kind: 'list' as const, items: [raw], splittable: true, orderedStart: block.orderedStart, breakBefore: index > 0 || block.breakBefore, listContinuation: index > 0 || block.listContinuation, listIdentity })) as [MarkdownBlock, MarkdownBlock]
   }
   if (block.kind === 'list' && block.items && block.items.length > 1) {
     const middle = Math.floor(block.items.length / 2)

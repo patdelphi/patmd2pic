@@ -1,6 +1,7 @@
 // Markdown 解析块转换为分页块时必须保留源文。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { marked } from 'marked'
 import { blocksFromTokens, splitMarkdownBlock } from '../src/features/preview/markdownBlocks.ts'
 
 test('保留块顺序、空白和标题类型', () => {
@@ -107,4 +108,13 @@ test('包含公式的段落不可在公式中间拆开', () => {
   const raw = '公式 $x+y$ 与后续文字'
   const [block] = blocksFromTokens([{ type: 'paragraph', raw, tokens: [{ type: 'text', raw, text: raw }] }])
   assert.equal(splitMarkdownBlock(block), null)
+})
+
+test('同一列表项的分段可以合并且不会复制列表标记', async () => {
+ const {mergeMarkdownContinuation}=await import('../src/features/preview/markdownBlocks.ts')
+ const raw='- '+ '甲'.repeat(100), block=blocksFromTokens(marked.lexer(raw))[0]
+ const [left,right]=splitMarkdownBlock(block)
+ const [middle]=splitMarkdownBlock(right)
+ const merged=mergeMarkdownContinuation(left,middle)
+ assert.ok(merged);assert.equal(merged.raw.replace(/\n/g,''),'- '+ '甲'.repeat(75))
 })

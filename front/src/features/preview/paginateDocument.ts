@@ -1,6 +1,6 @@
 /** 协调手动分页、Markdown 内容块和异步卡片测量。 */
 import { splitMarkdown } from './splitMarkdown.ts'
-import { blocksFromTokens, splitMarkdownBlock, type SourceToken } from './markdownBlocks.ts'
+import { blocksFromTokens, mergeMarkdownContinuation, splitMarkdownBlock, type SourceToken } from './markdownBlocks.ts'
 import { paginateBlocks } from './paginateBlocks.ts'
 
 export type DocumentPage = { content: string; oversize: boolean }
@@ -41,6 +41,7 @@ export async function paginateDocument(
         signal,
         async (item) => splitMarkdownBlock(item),
         (item) => item.breakBefore === true,
+        mergeMarkdownContinuation,
       )
       result.push(...pages.map((page) => ({
         content: page.blocks.map((block) => block.raw).join(''),

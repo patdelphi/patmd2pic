@@ -108,3 +108,10 @@ test('跨页拆分表格行时，按列读取的文字顺序不变', async () =>
  const actual=pages.flatMap(page=>marked.lexer(page.content)[0].rows).flatMap(row=>row.map(cell=>cell.text)).join('')
  assert.equal(actual,`名称${a}${b}`)
 })
+
+test('同一列表项的续段可合并到当前页，避免生成只有一行的卡片', async () => {
+ const text='甲'.repeat(100), source=`前文\n\n- ${text}`
+ const pages=await paginateDocument(source,marked.lexer,async value=>value.length<=35,undefined,false,false)
+ assert.equal(pages.map(page=>page.content.replace(/^- /gm,'').replace(/\s/g,'')).join(''),`前文${text}`)
+ assert.ok(pages.slice(0,-1).every(page=>page.content.replace(/\s/g,'').length>=20),JSON.stringify(pages.map(page=>page.content.length)))
+})
