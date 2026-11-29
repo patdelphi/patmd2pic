@@ -11,7 +11,8 @@
     --card-shell: #FFFFFF;
     --muted: #6B6560;
     --muted-foreground: #6B6560;
-    --accent-ui: #FF5C28;
+    --accent-ui: #B43B14;
+    --accent-solid: #B43B14;
     --border: #E8E3DA;
     --ring: #FF5C28;
     --surface-soft: #F4EFE5;
@@ -35,6 +36,14 @@
 
   html {
     color-scheme: light dark;
+  }
+
+  /* 原生下拉菜单应跟随应用主题，而不是操作系统的明暗设置。 */
+  select { color-scheme: light; }
+  .dark select { color-scheme: dark; }
+  select option {
+    color: var(--foreground);
+    background-color: var(--card-shell);
   }
 
   /* 仅编辑器锁定页面滚动，首页和文档页面仍正常滚动。 */

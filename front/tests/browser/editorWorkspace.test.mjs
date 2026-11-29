@@ -17,6 +17,7 @@ test('打开本地 Markdown 并拖动编辑区边界', {skip:!(url&&executablePa
   await page.waitForFunction(()=>document.querySelector('.cm-content')?.textContent.includes('本地文件')&&document.querySelector('.markdown-card-body')?.textContent.includes('正文内容'))
   const separator=await page.$('[aria-label="调整编辑区和预览区宽度"]');const before=await page.evaluate(()=>{const m=document.querySelector('main');return [...m.children].map(el=>el.getBoundingClientRect().width)})
   const rect=await separator.boundingBox();await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);await page.mouse.down();await page.mouse.move(rect.x+rect.width/2+140,rect.y+rect.height/2,{steps:5});await page.mouse.up()
+  await page.waitForFunction(width=>document.querySelector('main').children[0].getBoundingClientRect().width>width+100,{},before[0])
   const after=await page.evaluate(()=>{const m=document.querySelector('main');return [...m.children].map(el=>el.getBoundingClientRect().width)})
   assert.ok(after[0]>before[0]+100);assert.ok(after[2]<before[2]-100);assert.ok(Math.abs(after[3]-before[3])<1)
   await page.waitForFunction(()=>Number(localStorage.getItem('md2card_editor_split_ratio'))>0.5)

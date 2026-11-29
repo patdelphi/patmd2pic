@@ -439,7 +439,7 @@ export function AiGenerateDialog() {
                         {ALL_PROVIDERS.map((pid) => {
                           const pc = PROVIDERS.find((p) => p.id === pid)!
                           return <button key={pid} type="button" onClick={() => setProvider(pid)}
-                            className={cn('rounded-md px-2 py-1.5 text-xs font-medium', provider === pid ? 'bg-(--accent-ui) text-white' : 'text-(--muted-foreground)')}>{pc.label}</button>
+                            className={cn('rounded-md px-2 py-1.5 text-xs font-medium', provider === pid ? 'bg-(--accent-solid) text-white' : 'text-(--muted-foreground)')}>{pc.label}</button>
                         })}
                       </div>
                       <p className="text-[11px] text-(--muted-foreground)">密钥从本机 front/.env 读取，修改后请重启本地服务；生成内容会发送至所选服务商。</p>

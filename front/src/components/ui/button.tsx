@@ -9,7 +9,7 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-[var(--accent-ui)] text-white shadow hover:opacity-90',
+          'bg-[var(--accent-solid)] text-white shadow hover:opacity-90',
         secondary:
           'border border-[var(--border)] bg-[var(--card-shell)] hover:bg-[var(--border)]/40',
         ghost: 'hover:bg-[var(--border)]/50',

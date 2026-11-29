@@ -98,7 +98,7 @@ function AppLayout() {
   const setSplitHeadings = (value: boolean) => dispatch({ type: 'setSplitHeadings', payload: value })
   const [paginationStatus, setPaginationStatus] = useState({ pending: false, count: 0, error: false, oversize: false })
   const [dialog, setDialog] = useState<'reset' | null>(null)
-  const isMobile = useMediaQuery('(max-width: 767px)')
+  const isMobile = useMediaQuery('(max-width: 1023px)')
   const [mobileTab, setMobileTab] = useState<MobileTab>('editor')
 
   // 根据实际两个面板的尺寸计算比例，控制面板宽度不参与拖动。
@@ -204,7 +204,7 @@ function AppLayout() {
       </header>
       <CorruptDraftWarning />
 
-      <main ref={workspaceRef} className="flex min-h-0 flex-1 flex-col gap-3 bg-[radial-gradient(circle_at_18%_8%,rgba(255,92,40,0.06),transparent_34%),radial-gradient(circle_at_82%_92%,rgba(232,179,58,0.05),transparent_42%)] p-3 md:grid md:gap-4 md:p-5" style={!isMobile ? { gridTemplateColumns: `minmax(0, ${editorRatio}fr) 8px minmax(0, ${1 - editorRatio}fr) 340px` } : undefined}>
+      <main ref={workspaceRef} className={cn('flex min-h-0 flex-1 flex-col gap-3 bg-[radial-gradient(circle_at_18%_8%,rgba(255,92,40,0.06),transparent_34%),radial-gradient(circle_at_82%_92%,rgba(232,179,58,0.05),transparent_42%)] p-3', !isMobile && 'md:grid md:gap-4 md:p-5')} style={!isMobile ? { gridTemplateColumns: `minmax(0, ${editorRatio}fr) 8px minmax(0, ${1 - editorRatio}fr) 340px` } : undefined}>
         {isMobile ? (
           <>
             <div className={cn('flex min-h-0 flex-1', mobileTab === 'editor' ? '' : 'hidden')}>
@@ -218,7 +218,7 @@ function AppLayout() {
             >
               <CardPreview cardRefs={cardRefs} autoPagination={autoPagination} splitHeadings={splitHeadings} onPaginationStatus={setPaginationStatus} />
             </div>
-            <div className={cn('flex min-h-0 flex-1', mobileTab === 'settings' ? '' : 'hidden')}>
+            <div className={cn('flex min-h-0 flex-1 [&>aside]:!w-full', mobileTab === 'settings' ? '' : 'hidden')}>
               <BottomPanel cardRefs={cardRefs} autoPagination={autoPagination} setAutoPagination={setAutoPagination} splitHeadings={splitHeadings} setSplitHeadings={setSplitHeadings} paginationStatus={paginationStatus} />
             </div>
           </>
@@ -323,6 +323,11 @@ export default function App() {
 
 function AppToaster() {
   const { state } = useEditor()
+  // 弹窗通过 Portal 挂载到 body，主题必须同时作用于页面根节点。
+  useLayoutEffect(() => {
+    document.documentElement.classList.toggle('dark', state.appTheme === 'dark')
+    return () => document.documentElement.classList.remove('dark')
+  }, [state.appTheme])
   return <Toaster theme={state.appTheme} richColors position="bottom-right" />
 }
 

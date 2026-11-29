@@ -247,7 +247,7 @@ export function CardPreview({
               className={cn(
                 'flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-[11px] font-medium transition-colors',
                 activeCardIndex === i
-                  ? 'bg-(--accent-ui) text-white'
+                  ? 'bg-(--accent-solid) text-white'
                   : 'bg-(--background) text-(--muted-foreground) hover:bg-(--accent-ui)/15 hover:text-(--accent-ui)',
               )}
             >
