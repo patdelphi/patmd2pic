@@ -18,6 +18,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { cn } from '@/lib/utils'
 import { trackPageView } from '@/lib/analytics'
 import { requireLocalSession } from '@/state/localSession'
+import { editorSplitRatio } from '@/features/editor/editorSplitRatio'
 import {
   Dialog,
   DialogContent,
@@ -85,6 +86,13 @@ function AppLayout() {
   const { state, dispatch, resetToDefault, corruptDraft } = useEditor()
   const { view } = useEditorViewBridge()
   const cardRefs = useRef<(HTMLDivElement | null)[]>([])
+  const workspaceRef = useRef<HTMLElement>(null)
+  const [editorRatio, setEditorRatio] = useState(() => {
+    try {
+      const value = Number(localStorage.getItem('md2card_editor_split_ratio'))
+      return Number.isFinite(value) && value >= 0.1 && value <= 0.9 ? value : 0.5
+    } catch { return 0.5 }
+  })
   const { autoPagination, splitHeadings } = state
   const setAutoPagination = (value: boolean) => dispatch({ type: 'setAutoPagination', payload: value })
   const setSplitHeadings = (value: boolean) => dispatch({ type: 'setSplitHeadings', payload: value })
@@ -92,6 +100,22 @@ function AppLayout() {
   const [dialog, setDialog] = useState<'reset' | null>(null)
   const isMobile = useMediaQuery('(max-width: 767px)')
   const [mobileTab, setMobileTab] = useState<MobileTab>('editor')
+
+  // 根据实际两个面板的尺寸计算比例，控制面板宽度不参与拖动。
+  function moveDivider(clientX: number) {
+    const main = workspaceRef.current
+    if (!main) return
+    const editor = main.children[0]?.getBoundingClientRect()
+    const divider = main.children[1]?.getBoundingClientRect()
+    const preview = main.children[2]?.getBoundingClientRect()
+    if (!editor || !divider || !preview) return
+    const available = editor.width + preview.width
+    setEditorRatio(editorSplitRatio(editor.width + clientX - (divider.left + divider.width / 2), 0, available))
+  }
+
+  useEffect(() => {
+    try { localStorage.setItem('md2card_editor_split_ratio', String(editorRatio)) } catch { /* 存储不可用时仅保留当前会话设置。 */ }
+  }, [editorRatio])
 
   function handleResetConfirm() {
     setDialog(null)
@@ -180,7 +204,7 @@ function AppLayout() {
       </header>
       <CorruptDraftWarning />
 
-      <main className="flex min-h-0 flex-1 flex-col gap-3 bg-[radial-gradient(circle_at_18%_8%,rgba(255,92,40,0.06),transparent_34%),radial-gradient(circle_at_82%_92%,rgba(232,179,58,0.05),transparent_42%)] p-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_340px] md:gap-4 md:p-5">
+      <main ref={workspaceRef} className="flex min-h-0 flex-1 flex-col gap-3 bg-[radial-gradient(circle_at_18%_8%,rgba(255,92,40,0.06),transparent_34%),radial-gradient(circle_at_82%_92%,rgba(232,179,58,0.05),transparent_42%)] p-3 md:grid md:gap-4 md:p-5" style={!isMobile ? { gridTemplateColumns: `minmax(0, ${editorRatio}fr) 8px minmax(0, ${1 - editorRatio}fr) 340px` } : undefined}>
         {isMobile ? (
           <>
             <div className={cn('flex min-h-0 flex-1', mobileTab === 'editor' ? '' : 'hidden')}>
@@ -201,6 +225,15 @@ function AppLayout() {
         ) : (
           <>
             <MarkdownEditor />
+            <div role="separator" aria-label="调整编辑区和预览区宽度" aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(editorRatio * 100)} tabIndex={0}
+              className="group flex h-full touch-none cursor-col-resize items-center justify-center rounded outline-none focus-visible:ring-2 focus-visible:ring-(--accent-ui)"
+              onPointerDown={(event) => { if (event.button !== 0) return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId) }}
+              onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) moveDivider(event.clientX) }}
+              onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }}
+              onDoubleClick={() => setEditorRatio(0.5)}
+              onKeyDown={(event) => { if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return; event.preventDefault(); const bounds = event.currentTarget.getBoundingClientRect(); moveDivider(bounds.left + bounds.width / 2 + (event.key === 'ArrowLeft' ? -24 : 24)) }}>
+              <span className="h-12 w-1 rounded-full bg-(--border) transition-colors group-hover:bg-(--accent-ui) group-focus-visible:bg-(--accent-ui)" />
+            </div>
             <CardPreview cardRefs={cardRefs} autoPagination={autoPagination} splitHeadings={splitHeadings} onPaginationStatus={setPaginationStatus} />
             <BottomPanel cardRefs={cardRefs} autoPagination={autoPagination} setAutoPagination={setAutoPagination} splitHeadings={splitHeadings} setSplitHeadings={setSplitHeadings} paginationStatus={paginationStatus} />
           </>

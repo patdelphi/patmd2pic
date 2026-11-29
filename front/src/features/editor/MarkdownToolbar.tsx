@@ -1,6 +1,7 @@
 import {
   Bold,
   Code2,
+  FolderOpen,
   Heading1,
   Highlighter,
   ImageIcon,
@@ -36,6 +37,7 @@ import { findLocalImageSpans, matchDirectoryImage } from '@/features/editor/rela
 import { addCoverPage, addEndPage } from '@/features/editor/coverPages'
 import { splitMarkdown } from '@/features/preview/splitMarkdown'
 import { exampleMarkdown } from '@/state/exampleMarkdown'
+import { readLocalMarkdown } from '@/features/editor/localMarkdownFile'
 
 const btn = 'h-8 w-8 shrink-0 p-0'
 
@@ -43,6 +45,7 @@ export function MarkdownToolbar() {
   const { view } = useEditorViewBridge()
   const { state, dispatch } = useEditor()
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const markdownInputRef = useRef<HTMLInputElement>(null)
   const directoryInputRef = useRef<HTMLInputElement>(null)
   const [compress, setCompress] = useState(false)
 
@@ -57,6 +60,20 @@ export function MarkdownToolbar() {
         'app-panel-titlebar flex flex-wrap items-center gap-0.5 border-b border-[var(--border)] px-2 py-1.5',
       )}
     >
+      <input ref={markdownInputRef} type="file" accept=".md,.markdown,text/markdown,text/plain" className="hidden" aria-label="选择 Markdown 文件" onChange={(event) => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (!file || !view) return
+        const original = view.state.doc.toString()
+        void readLocalMarkdown(file, original, () => view.state.doc.toString()).then((text) => {
+          if (original.trim() && original !== exampleMarkdown && !window.confirm('打开文件将替换当前正文，继续吗？')) return
+          replaceDoc(view, text)
+          toast.success('Markdown 文件已打开')
+        }).catch((error: unknown) => toast.error(error instanceof Error ? error.message : '文件读取失败'))
+      }} />
+      <Button type="button" variant="ghost" className="h-8 shrink-0 gap-1 px-2 text-xs" title="打开 Markdown 文件" aria-label="打开 Markdown 文件" disabled={!view} onClick={() => markdownInputRef.current?.click()}>
+        <FolderOpen className="size-4" />打开
+      </Button>
       <Button
         type="button"
         variant="ghost"
