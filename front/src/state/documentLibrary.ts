@@ -13,6 +13,15 @@ export function duplicateDocument(library: DocumentLibrary, id: string, name: st
   return { ...library, documents: [...library.documents, { id, name, editor: active.editor, history: [] }] }
 }
 
+/** 删除当前文档时保留至少一份文档，并切换到相邻文档。 */
+export function deleteDocument(library: DocumentLibrary) {
+  const index = library.documents.findIndex(item => item.id === library.activeId)
+  if (index < 0 || library.documents.length < 2) throw new Error('至少保留一份文档')
+  const documents = library.documents.filter(item => item.id !== library.activeId)
+  const target = documents[Math.min(index, documents.length - 1)]!
+  return { library: { ...library, activeId: target.id, documents }, editor: target.editor }
+}
+
 export function switchDocument(library: DocumentLibrary, id: string, current: StoredEditor) {
   const target = library.documents.find(item => item.id === id)
   if (!target || !library.documents.some(item => item.id === library.activeId)) throw new Error('文档不存在')
@@ -21,6 +30,13 @@ export function switchDocument(library: DocumentLibrary, id: string, current: St
 
 export function addHistory(library: DocumentLibrary, editor: StoredEditor, timestamp: number): DocumentLibrary {
   return { ...library, documents: library.documents.map(item => item.id === library.activeId ? { ...item, history: [{ timestamp, editor }, ...item.history].slice(0, 5) } : item) }
+}
+
+/** 空闲后仅为正文变化创建快照，避免重复占用空间。 */
+export function addAutomaticHistory(library: DocumentLibrary, editor: StoredEditor, timestamp: number): DocumentLibrary {
+  const active = library.documents.find(item => item.id === library.activeId)
+  if (!active || active.history[0]?.editor.markdown === editor.markdown || !editor.markdown.trim()) return library
+  return addHistory(library, editor, timestamp)
 }
 
 export function restoreHistory(library: DocumentLibrary, index: number, current: StoredEditor, timestamp: number) {

@@ -1,10 +1,26 @@
 // 本地文档库操作保持当前草稿，失败时不切换。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { initialLibrary, switchDocument, duplicateDocument, addHistory, restoreHistory } from '../src/state/documentLibrary.ts'
+import { initialLibrary, switchDocument, duplicateDocument, addHistory, restoreHistory, deleteDocument, addAutomaticHistory } from '../src/state/documentLibrary.ts'
 
 const a = { markdown: '文档甲' }
 const b = { markdown: '文档乙' }
+test('自动历史只在正文变化时新增快照', () => {
+  const library = initialLibrary(a, 'a')
+  const first = addAutomaticHistory(library, a, 100)
+  assert.equal(first.documents[0].history.length, 1)
+  assert.equal(addAutomaticHistory(first, a, 200), first)
+  assert.equal(addAutomaticHistory(first, b, 300).documents[0].history[0].editor.markdown, '文档乙')
+})
+test('删除当前文档后切换到保留的文档，并禁止删除最后一份', () => {
+  const original = initialLibrary(a, 'a')
+  assert.throws(() => deleteDocument(original))
+  const library = duplicateDocument(original, 'b', '副本')
+  const result = deleteDocument(library)
+  assert.equal(result.library.activeId, 'b')
+  assert.deepEqual(result.library.documents.map(doc => doc.id), ['b'])
+  assert.equal(result.editor.markdown, '文档甲')
+})
 test('切换时保存当前草稿并读取目标文档', () => {
   const library = initialLibrary(a, 'a')
   const duplicated = duplicateDocument(library, 'b', '副本')

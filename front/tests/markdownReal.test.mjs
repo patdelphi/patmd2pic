@@ -43,6 +43,24 @@ test('长高亮文字跨页时保留每页完整的高亮语法', options, async
   assert.equal(pages.map(page=>page.content.slice(2,-2)).join(''),value)
 })
 
+test('超长粗体和高亮粗体跨页保持行内格式与文字', options, async () => {
+  const value = '长文内容'.repeat(30)
+  for (const [open, close] of [['**', '**'], ['==**', '**==']]) {
+    const pages = await paginateDocument(`${open}${value}${close}`, marked.lexer, async text => text.length <= 45, undefined, false, false)
+    assert.ok(pages.length > 1)
+    assert.ok(pages.every(page => !page.oversize && page.content.startsWith(open) && page.content.endsWith(close)))
+    assert.equal(pages.map(page => page.content.slice(open.length, -close.length)).join(''), value)
+  }
+})
+
+test('超长普通链接跨页保留目标和全部文字', options, async () => {
+  const value = '链接文字'.repeat(30), target = 'https://example.com/path'
+  const pages = await paginateDocument(`[${value}](${target})`, marked.lexer, async text => text.length <= 65, undefined, false, false)
+  assert.ok(pages.length > 1)
+  assert.ok(pages.every(page => !page.oversize && page.content.startsWith('[') && page.content.endsWith(`](${target})`)))
+  assert.equal(pages.map(page => page.content.slice(1, -target.length - 3)).join(''), value)
+})
+
 test('旧式回车换行文档可以按实际解析器分页', options, async () => {
   const source = '第一段\r\r第二段\r\r===\r\r尾页'
   const pages = await paginateDocument(source, marked.lexer, async () => true)

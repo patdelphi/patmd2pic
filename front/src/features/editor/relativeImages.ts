@@ -5,6 +5,11 @@ type Token = { type: string; raw: string; href?: string; tokens?: Token[]; items
 export type ImageSpan = { start: number; end: number; path: string; raw: string }
 
 export function findLocalImageSpans(source: string): ImageSpan[] {
+  return findImageSpans(source, href => !/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(href))
+}
+
+/** 提取 Markdown 行内图片的原文位置；不会读取代码块。 */
+export function findImageSpans(source: string, matches: (href: string) => boolean): ImageSpan[] {
   const result: ImageSpan[] = []
   // marked 将 CRLF 规范化为 LF；保留位置映射以免替换错位。
   let normalized = ''
@@ -23,7 +28,7 @@ export function findLocalImageSpans(source: string): ImageSpan[] {
       const start = parent.indexOf(token.raw, cursor)
       if (start < 0) continue
       cursor = start + token.raw.length
-      if (token.type === 'image' && token.href && !/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(token.href)) {
+      if (token.type === 'image' && token.href && matches(token.href)) {
         const originalStart = positions[offset + start]!
         const originalEnd = positions[offset + cursor]!
         result.push({ start: originalStart, end: originalEnd, path: token.href, raw: source.slice(originalStart, originalEnd) })

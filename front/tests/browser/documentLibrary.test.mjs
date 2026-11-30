@@ -7,9 +7,10 @@ test('文档切换和历史恢复保留正文', { skip: !appUrl, timeout: 45000 
   const url = new URL(appUrl)
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
   const { default: puppeteer } = await import('puppeteer')
-  const browser = await puppeteer.launch({ headless: true })
+  const browser = await puppeteer.launch({ headless: process.env.MD2CARD_BROWSER_EXECUTABLE ? 'shell' : true, ...(process.env.MD2CARD_BROWSER_EXECUTABLE ? { executablePath: process.env.MD2CARD_BROWSER_EXECUTABLE } : {}) })
   try {
     const page = await browser.newPage()
+    await page.setViewport({ width: 1500, height: 1000 })
     page.on('dialog', dialog => void dialog.accept(dialog.type() === 'prompt' ? '副本' : undefined))
     await page.evaluateOnNewDocument(() => {
       if (!sessionStorage.getItem('test-init')) {
@@ -18,6 +19,9 @@ test('文档切换和历史恢复保留正文', { skip: !appUrl, timeout: 45000 
       }
     })
     await page.goto(url.href, { waitUntil: 'domcontentloaded' })
+    if (await page.$('#code')) { await page.type('#code', process.env.MD2CARD_TEST_AUTH_CODE); await page.click('#login button') }
+    await page.waitForSelector('button[aria-controls="documents"]')
+    await page.click('button[aria-controls="documents"]')
     await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent === '复制').click())
     await page.waitForFunction(() => document.querySelector('#local-documents')?.options.length === 2)
     await page.click('.cm-content')
@@ -32,6 +36,9 @@ test('文档切换和历史恢复保留正文', { skip: !appUrl, timeout: 45000 
     await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent === '保存历史版本').click())
     assert.equal(await page.$eval('select[aria-label="恢复历史版本"]', node => node.options.length), 2)
     await page.select('select[aria-label="恢复历史版本"]', '1')
+    assert.match(await page.$eval('[aria-label="历史正文对照"]', node => node.value), /文档甲/)
+    assert.match(await page.$eval('[aria-label="当前正文对照"]', node => node.value), /文档甲/)
+    await page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent === '恢复选中版本').click())
     await page.waitForFunction(() => document.querySelector('select[aria-label="恢复历史版本"]')?.options.length === 3)
     await page.evaluate(() => {
       const original = Storage.prototype.setItem

@@ -19,9 +19,12 @@ import { exportNodeToPng } from '@/export/exportPng'
 import { exportNodeToJpeg } from '@/export/exportJpeg'
 import { exportCardsToLongPng } from '@/export/exportLongPng'
 import { prepareExportAssets } from '@/export/prepareExportAssets'
+import { inspectExportPages } from '@/export/exportPreflight'
+import { ensureExportImagesReadable } from '@/export/ensureExportImagesReadable'
 import { ensureFullHeightFits } from '@/export/fullHeightCapture'
 import { cardExportError } from '@/export/captureCardPages'
 import { markdownFileText } from '@/export/markdownFileText'
+import { createMarkdownPackage } from '@/export/markdownPackage'
 import { requireLocalSession } from '@/state/localSession'
 import { collectExportNodes } from '@/export/collectExportNodes'
 import { parseExportRange } from '@/export/exportRange'
@@ -63,6 +66,7 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
   const [exportPrefix, setExportPrefix] = useState('')
   const [startNumber, setStartNumber] = useState(1)
   const [numberDigits, setNumberDigits] = useState(2)
+  const [preflight, setPreflight] = useState<{ page: number; message: string }[] | null>(null)
   const toggle = useCallback((id: string) => {
     setOpenSections((prev) => {
       const next = new Set(prev)
@@ -257,6 +261,33 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
     saveAs(blob, `${fileBaseName}.md`)
   }
 
+  const handleDownloadMarkdownPackage = () => {
+    void runExport(async () => {
+      const bytes = await createMarkdownPackage(view?.state.doc.toString() ?? state.markdown, fileBaseName)
+      saveAs(new Blob([new Uint8Array(bytes)], { type: 'application/zip' }), `${fileBaseName}-markdown.zip`)
+    })
+  }
+
+  const handlePreflight = () => {
+    void runExport(async () => {
+      // 返回原始页码，选页时仍能在预览中找到对应卡片。
+      const nodes = collectExportNodes(cardRefs.current, n)
+      const selected = parseExportRange(exportRange, nodes.length)
+      const issues = await inspectExportPages(selected.map(index => nodes[index]!), {
+        size: node => {
+          if (node.querySelector('[data-diagram-state="pending"]')) throw new Error('图表仍在渲染，请稍后重试')
+          ensureFullHeightFits(node, state.exportScale)
+        },
+        diagrams: node => node.querySelectorAll('[data-diagram-state="error"]').length,
+        images: async node => {
+          if ([...node.querySelectorAll('img')].some(image => image.complete && !image.naturalWidth)) throw new Error('图片加载失败，请检查图片地址')
+          await ensureExportImagesReadable(node)
+        },
+      })
+      setPreflight(issues.map(issue => ({ page: selected[issue.page - 1]!, message: issue.message })))
+    })
+  }
+
   return (
     <aside className="app-panel flex min-h-0 w-full shrink-0 flex-col overflow-hidden md:w-[340px]">
       <div className="app-panel-titlebar border-b border-(--border) px-4 py-2.5 text-sm font-medium text-(--foreground)">
@@ -271,6 +302,7 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
           open={openSections.has('appearance')}
           onToggle={() => toggle('appearance')}
         >
+          <StylePresets />
           {(() => {
             const themeVars = getCardTheme(state.cardThemeId).variables
             const fgFallback = themeVars['--card-fg'] as string
@@ -489,9 +521,6 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
               ))}
             </div>
           </div>
-          <DocumentLibraryControls />
-          <ProjectBackupControls />
-          <StylePresets />
           <div className="space-y-2 text-xs">
             <label className="block">导出页码（留空为全部，例：1,3-5）<input aria-label="导出页码" value={exportRange} onChange={event => setExportRange(event.target.value)} className="mt-1 w-full rounded border bg-transparent p-1" /></label>
             <label className="block">文件名前缀<input aria-label="文件名前缀" value={exportPrefix} maxLength={40} onChange={event => setExportPrefix(event.target.value)} className="mt-1 w-full rounded border bg-transparent p-1" /></label>
@@ -501,6 +530,15 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
             </div>
             <p>{state.fullHeight ? `宽 ${state.cardWidth * state.exportScale} 像素，高度随正文自适应` : `每张预计 ${state.cardWidth * state.exportScale} × ${state.cardHeight * state.exportScale} 像素`}；A4 PDF 和 Markdown 导出完整正文。</p>
           </div>
+          <Button type="button" variant="outline" className="w-full justify-start" disabled={busyCount > 0 || (!state.fullHeight && autoPagination && (paginationStatus.pending || paginationStatus.error))} onClick={handlePreflight}>检查导出问题</Button>
+          {preflight !== null && <div role="status" className="space-y-1 rounded border border-(--border) p-2 text-xs">
+            <p>上次检查：{preflight.length ? `发现 ${preflight.length} 项问题` : '未发现尺寸、图表或图片读取问题'}</p>
+            {preflight.map((issue, index) => <button type="button" key={`${index}-${issue.page}-${issue.message}`} className="block w-full text-left underline" onClick={() => {
+              dispatch({ type: 'setActiveCardIndex', payload: issue.page })
+              cardRefs.current[issue.page]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+            }}>第 {issue.page + 1} 页：{issue.message}</button>)}
+            <p className="text-(--muted-foreground)">更改内容或设置后请重新检查。</p>
+          </div>}
           <Button
             type="button"
             variant="secondary"
@@ -563,6 +601,9 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
             <FileText className="size-4" />
             导出 Markdown 文本
           </Button>
+          <Button type="button" variant="outline" className="w-full justify-start gap-2" disabled={busyCount > 0} onClick={handleDownloadMarkdownPackage}>
+            <FileText className="size-4" />导出 Markdown 与图片 ZIP
+          </Button>
           <p className="text-xs text-(--muted-foreground)">
             如果文中插入了{' '}
             <strong className="text-(--foreground)">网上别处的图片链接</strong>
@@ -605,6 +646,17 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
               </p>
             </div>
           </details>
+        </PanelSection>
+
+        {/* 文档管理独立于图片和 PDF 导出。 */}
+        <PanelSection
+          id="documents"
+          title="文档与备份"
+          open={openSections.has('documents')}
+          onToggle={() => toggle('documents')}
+        >
+          <DocumentLibraryControls />
+          <ProjectBackupControls />
         </PanelSection>
 
         {/* ── 布局与排版 ── */}

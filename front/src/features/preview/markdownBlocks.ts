@@ -4,10 +4,14 @@ import { marked } from 'marked'
 
 type InlineToken = { type: string; raw: string; text?: string }
 export type SourceToken = { type: string; raw: string; depth?: number; tokens?: InlineToken[]; items?: { raw: string }[]; ordered?: boolean; start?: number; rows?: unknown[] }
-export type MarkdownBlock = { raw: string; headingDepth?: number; splittable: boolean; kind?: 'code' | 'list' | 'inline' | 'table'; items?: string[]; inlineTokens?: InlineToken[]; orderedStart?: number; tableHeader?: string; breakBefore?: boolean; rowContinuation?: boolean; listContinuation?: boolean; listIdentity?: object; highlightIdentity?: object; highlightContinuation?: boolean }
+export type MarkdownBlock = { raw: string; headingDepth?: number; splittable: boolean; kind?: 'code' | 'list' | 'inline' | 'table' | 'wrapped'; items?: string[]; inlineTokens?: InlineToken[]; orderedStart?: number; tableHeader?: string; breakBefore?: boolean; rowContinuation?: boolean; listContinuation?: boolean; listIdentity?: object; highlightIdentity?: object; highlightContinuation?: boolean; wrappedIdentity?: object; wrappedContinuation?: boolean }
 
 /** 同一表格的相邻续段合并到一张卡片，避免重复表头成为数据行。 */
 export function mergeMarkdownContinuation(previous: MarkdownBlock, next: MarkdownBlock): MarkdownBlock | null {
+  if (next.wrappedContinuation && previous.wrappedIdentity && previous.wrappedIdentity === next.wrappedIdentity) {
+    const left = wrappedParts(previous.raw), right = wrappedParts(next.raw)
+    if (left && right && left.open === right.open && left.close === right.close && !left.tail) return { ...previous, raw: `${left.open}${left.text}${right.text}${right.close}${right.tail}` }
+  }
   if (next.highlightContinuation && previous.highlightIdentity && previous.highlightIdentity === next.highlightIdentity && previous.raw.endsWith('==') && next.raw.startsWith('==')) {
     return { ...previous, raw: previous.raw.slice(0, -2) + next.raw.slice(2) }
   }
@@ -22,6 +26,17 @@ export function mergeMarkdownContinuation(previous: MarkdownBlock, next: Markdow
   const items = [...previous.items, ...next.items]
   const suffix = next.raw.match(/\n*$/)?.[0] ?? ''
   return { raw: `${previous.tableHeader}\n${items.join('\n')}${suffix}`, kind: 'table', tableHeader: previous.tableHeader, items, splittable: true, breakBefore: previous.breakBefore, rowContinuation: previous.rowContinuation }
+}
+
+/** 只拆分可验证的完整粗体和简单链接，复杂嵌套留给溢出保护处理。 */
+function wrappedParts(raw: string): { open: string; close: string; text: string; tail: string } | null {
+  const link = raw.match(/^\[([^\s\\`*_[\]<>!$|&=]+)\]\((https?:\/\/[^\s()]+)\)(\n*)$/)
+  if (link) return { open: '[', close: `](${link[2]})`, text: link[1]!, tail: link[3]! }
+  const match = raw.match(/^(==\*\*|\*\*|__)([^\s\\`*_[\]<>!$|&=]+)(\*\*==|\*\*|__)(\n*)$/)
+  if (!match) return null
+  const open = match[1]!, close = match[3]!
+  if ((open === '==**' && close !== '**==') || (open !== '==**' && open !== close)) return null
+  return { open, close, text: match[2]!, tail: match[4]! }
 }
 
 /** 仅处理解析器确认的普通 GFM 表格，按原文行保留转义和对齐标记。 */
@@ -148,6 +163,7 @@ export function blocksFromTokens(tokens: readonly SourceToken[]): MarkdownBlock[
     const isCode = token.type === 'code' && splitFencedCode(token.raw) !== null
     const table = tableParts(token)
     const inlineItems = inline?.map((item) => item.raw)
+    const wrapped = token.type === 'paragraph' && wrappedParts(token.raw)
     const isInline = token.type === 'paragraph' && !token.raw.includes('$') && !token.raw.includes('==') && Boolean(inline && inline.length > 1 &&
       inlineItems?.join('') === token.raw && inline.every((item) => ['text', 'strong', 'em', 'codespan', 'link', 'del'].includes(item.type)))
     const items = token.type === 'list' ? token.items?.map((item) => item.raw) : undefined
@@ -156,7 +172,8 @@ export function blocksFromTokens(tokens: readonly SourceToken[]): MarkdownBlock[
     return {
       raw: token.raw,
       ...(token.type === 'heading' ? { headingDepth: token.depth } : {}),
-      splittable: Boolean(plain || isCode || isList || isInline || table),
+      splittable: Boolean(plain || isCode || isList || isInline || table || (wrapped && wrapped.text.length >= 16)),
+      ...(wrapped && wrapped.text.length >= 16 ? { kind: 'wrapped' as const } : {}),
       ...(isCode ? { kind: 'code' as const } : {}),
       ...(isList ? { kind: 'list' as const, items, ...(token.ordered ? { orderedStart: token.start } : {}) } : {}),
       ...(isInline ? { kind: 'inline' as const, items: inlineItems, inlineTokens: inline } : {}),
@@ -167,6 +184,16 @@ export function blocksFromTokens(tokens: readonly SourceToken[]): MarkdownBlock[
 
 export function splitMarkdownBlock(block: MarkdownBlock): [MarkdownBlock, MarkdownBlock] | null {
   if (!block.splittable) return null
+  if (block.kind === 'wrapped') {
+    const wrapped = wrappedParts(block.raw)
+    const parts = wrapped && splitPlainText(wrapped.text)
+    if (!wrapped || !parts) return null
+    const wrappedIdentity = block.wrappedIdentity ?? {}
+    return [
+      { raw: `${wrapped.open}${parts[0]}${wrapped.close}`, kind: 'wrapped', splittable: true, wrappedIdentity, breakBefore: block.breakBefore, wrappedContinuation: block.wrappedContinuation },
+      { raw: `${wrapped.open}${parts[1]}${wrapped.close}${wrapped.tail}`, kind: 'wrapped', splittable: true, wrappedIdentity, breakBefore: true, wrappedContinuation: true },
+    ]
+  }
   if (block.kind === 'table' && block.tableHeader && block.items && block.items.length === 1) {
     const rows = splitTableRow(block.tableHeader, block.items[0]!)
     if (!rows) return null

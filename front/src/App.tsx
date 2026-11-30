@@ -20,6 +20,8 @@ import { trackPageView } from '@/lib/analytics'
 import { requireLocalSession } from '@/state/localSession'
 import { editorSplitRatio } from '@/features/editor/editorSplitRatio'
 import { writeGuardedDraft } from '@/state/draftGuard'
+import { hasWorkspaceLease } from '@/state/workspaceLease'
+import { setWorkspaceRestoring } from '@/state/workspaceBackup'
 import {
   Dialog,
   DialogContent,
@@ -84,7 +86,7 @@ function AppLayout() {
     return () => document.documentElement.classList.remove('editor-workspace')
   }, [])
   useDocumentTitle()
-  const { state, dispatch, resetToDefault, corruptDraft } = useEditor()
+  const { state, dispatch, resetToDefault, corruptDraft, getLocalEdit } = useEditor()
   const { view } = useEditorViewBridge()
   const cardRefs = useRef<(HTMLDivElement | null)[]>([])
   const workspaceRef = useRef<HTMLElement>(null)
@@ -99,6 +101,7 @@ function AppLayout() {
   const setSplitHeadings = (value: boolean) => dispatch({ type: 'setSplitHeadings', payload: value })
   const [paginationStatus, setPaginationStatus] = useState({ pending: false, count: 0, error: false, oversize: false })
   const [dialog, setDialog] = useState<'reset' | null>(null)
+  const [loggingOut, setLoggingOut] = useState(false)
   const isMobile = useMediaQuery('(max-width: 1023px)')
   const [mobileTab, setMobileTab] = useState<MobileTab>('editor')
 
@@ -128,7 +131,7 @@ function AppLayout() {
       className={cn(
         'flex h-dvh flex-col overflow-hidden bg-(--background) text-(--foreground)',
         state.appTheme === 'dark' && 'dark',
-      )}>
+      )} inert={loggingOut} aria-busy={loggingOut}>
       <header className="app-chrome-header sticky top-0 z-20 shrink-0">
         <div className="flex w-full items-center gap-6 px-3 py-3 md:px-5">
           <a
@@ -180,13 +183,23 @@ function AppLayout() {
             </button>
             <button type="button" title="退出授权登录" aria-label="退出授权登录" onClick={() => {
               void (async () => {
+                if ((!hasWorkspaceLease() || corruptDraft !== null) && getLocalEdit().revision > 0 && !window.confirm('当前页面的修改尚未保存。请先导出 Markdown，仍要退出吗？')) return
+                setLoggingOut(true)
                 try {
                   // 退出前保存编辑器中尚未进入防抖队列的正文。
-                  if (corruptDraft === null) writeGuardedDraft(localStorage, 'md2card_editor_state', JSON.stringify({ ...state, markdown: view?.state.doc.toString() ?? state.markdown }))
-                  const response = await fetch('/api/local-auth/logout', { method: 'POST', credentials: 'same-origin' })
+                  if (hasWorkspaceLease()) {
+                    if (corruptDraft === null) writeGuardedDraft(localStorage, 'md2card_editor_state', JSON.stringify({ ...state, markdown: view?.state.doc.toString() ?? state.markdown }))
+                  }
+                  const controller = new AbortController()
+                  const timeout = window.setTimeout(() => controller.abort(), 15000)
+                  let response: Response
+                  try { response = await fetch('/api/local-auth/logout', { method: 'POST', credentials: 'same-origin', signal: controller.signal }) }
+                  catch (error) { if (controller.signal.aborted) throw new Error('退出请求超时，请重试'); throw error }
+                  finally { window.clearTimeout(timeout) }
                   if (!response.ok) throw new Error('退出失败')
+                  setWorkspaceRestoring(true)
                   window.location.reload()
-                } catch (error) { toast.error(error instanceof Error ? error.message : '退出失败') }
+                } catch (error) { setLoggingOut(false); toast.error(error instanceof Error ? error.message : '退出失败') }
               })()
             }} className="inline-flex size-8 items-center justify-center rounded-md border border-(--border) bg-(--card-shell)/70 text-(--muted-foreground)">
               <LogOut className="size-3.5" />
@@ -304,19 +317,14 @@ function AppRouter() {
 
   if (hash === '#/docs') return <DocsPage />
   // 根地址及旧首页入口统一显示编辑器。
-  return <AppLayout />
+  return <EditorProvider><EditorViewBridge><AppLayout /><AppToaster /></EditorViewBridge></EditorProvider>
 }
 
 export default function App() {
   return (
     <ErrorBoundary>
       <SessionGuard>
-        <EditorProvider>
-          <EditorViewBridge>
-            <AppRouter />
-            <AppToaster />
-          </EditorViewBridge>
-        </EditorProvider>
+        <AppRouter />
       </SessionGuard>
     </ErrorBoundary>
   )
@@ -335,22 +343,31 @@ function AppToaster() {
 // 会话失效时锁住现有界面，保留未保存的编辑状态。
 function SessionGuard({ children }: { children: ReactNode }) {
   const [locked, setLocked] = useState(false)
+  const retry = useRef<() => void>(() => {})
   useEffect(() => {
     let active = true
-    const lock = () => { if (active) setLocked(true) }
-    const check = () => { if (document.visibilityState === 'visible') void requireLocalSession().catch(lock) }
+    let sequence = 0
+    const lock = () => { sequence++; if (active) setLocked(true) }
+    const check = () => {
+      if (document.visibilityState !== 'visible') return
+      const current = ++sequence
+      void requireLocalSession().then(() => { if (active && current === sequence) setLocked(false) }).catch(() => { if (active && current === sequence) setLocked(true) })
+    }
+    retry.current = check
     window.addEventListener('md2card-session-expired', lock)
     window.addEventListener('focus', check)
     document.addEventListener('visibilitychange', check)
     const timer = window.setInterval(check, 15000)
     check()
-    return () => { active = false; clearInterval(timer); window.removeEventListener('md2card-session-expired', lock); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
+    return () => { active = false; retry.current = () => {}; clearInterval(timer); window.removeEventListener('md2card-session-expired', lock); window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check) }
   }, [])
   return <>
     <div style={{ display: 'contents' }} inert={locked} aria-hidden={locked}>{children}</div>
     {locked && <div role="alert" className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-4 bg-(--background) p-6 text-center text-(--foreground)">
       <p>授权已失效或本地服务不可用，请重新登录。</p>
-      <button type="button" className="rounded border px-4 py-2" onClick={() => window.location.reload()}>重新登录</button>
+      <p>请在新标签页重新登录，然后返回此页重试；当前编辑内容会保留。</p>
+      <a href="/#/app" target="_blank" rel="noreferrer" className="rounded border px-4 py-2">打开登录页面</a>
+      <button type="button" data-retry-session className="rounded border px-4 py-2" onClick={() => retry.current()}>重试授权</button>
     </div>}
   </>
 }

@@ -14,6 +14,9 @@ import { imageFileToMarkdown } from '@/features/editor/imageImport'
 import { isImageTargetUnchanged } from '@/features/editor/imageTarget'
 import { cn } from '@/lib/utils'
 import { saveDraft } from '@/state/saveDraft'
+import { documentOutline } from '@/features/editor/documentOutline'
+import { isWorkspaceRestoring } from '@/state/workspaceBackup'
+import { hasWorkspaceLease } from '@/state/workspaceLease'
 
 const IMAGE_SIZE_WARN = 500 * 1024
 
@@ -48,6 +51,8 @@ export function MarkdownEditor() {
   const [lineWrap, setLineWrap] = useState(() => {
     try { return localStorage.getItem('md2card_editor_line_wrap') !== 'false' } catch { return true }
   })
+  const [outlineOpen, setOutlineOpen] = useState(false)
+  const headings = useMemo(() => outlineOpen ? documentOutline(state.markdown) : [], [outlineOpen, state.markdown])
   const [localStats, setLocalStats] = useState(() => ({
     chars: state.markdown.replace(/\s/g, '').length,
     lines: state.markdown ? state.markdown.split('\n').length : 0,
@@ -91,8 +96,10 @@ export function MarkdownEditor() {
 
   // 页面退出或切到后台时同步保存编辑器当前值，不等待防抖计时器。
   useEffect(() => {
-    if (!view || corruptDraft !== null) return
+    if (!view) return
     const flush = () => {
+      if (isWorkspaceRestoring()) return true
+      if (corruptDraft !== null) return getLocalEdit().revision === 0
       try {
         saveDraft(localStorage, 'md2card_editor_state', 'md2card_editor_ts',
           { ...state, markdown: view.state.doc.toString() }, getLocalEdit().timestamp)
@@ -105,12 +112,18 @@ export function MarkdownEditor() {
     const onHide = () => { flush() }
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
     const onBeforeUnload = (event: BeforeUnloadEvent) => { if (!flush()) event.preventDefault() }
+    const onRouteReload = (event: Event) => {
+      if (!hasWorkspaceLease() && getLocalEdit().revision === 0) return
+      if (!flush() && !window.confirm('当前页面的内容无法保存。请先导出 Markdown，仍要离开吗？')) event.preventDefault()
+    }
     window.addEventListener('pagehide', onHide)
     window.addEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('md2card-before-route-reload', onRouteReload)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.removeEventListener('pagehide', onHide)
       window.removeEventListener('beforeunload', onBeforeUnload)
+      window.removeEventListener('md2card-before-route-reload', onRouteReload)
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [view, state, corruptDraft, getLocalEdit])
@@ -139,6 +152,13 @@ export function MarkdownEditor() {
       )}
     >
       <MarkdownToolbar />
+      {outlineOpen && <nav aria-label="文档大纲" className="max-h-40 shrink-0 overflow-auto border-b border-(--border) px-3 py-2 text-xs">
+        {headings.length ? headings.map((heading, index) => <button key={`${heading.from}-${index}`} type="button" className="block w-full truncate rounded py-1 text-left hover:bg-(--border)/40" style={{ paddingLeft: `${(heading.level - 1) * 12}px` }} onClick={() => {
+          if (!view) return
+          view.dispatch({ selection: { anchor: Math.min(heading.from, view.state.doc.length) }, effects: EditorView.scrollIntoView(Math.min(heading.from, view.state.doc.length), { y: 'center' }) })
+          view.focus()
+        }}>{heading.title}</button>) : <span>暂无标题</span>}
+      </nav>}
       <div className="flex min-h-[280px] flex-1 flex-col overflow-hidden md:min-h-0">
         <CodeMirror
           defaultValue={state.markdown}
@@ -151,6 +171,7 @@ export function MarkdownEditor() {
         />
       </div>
       <div className="app-panel-titlebar flex shrink-0 items-center gap-3 border-t border-[var(--border)] px-3 py-1.5 text-[11px] text-[var(--muted-foreground)]">
+        <button type="button" aria-label="切换文档大纲" aria-expanded={outlineOpen} onClick={() => setOutlineOpen(open => !open)}>大纲</button>
         <label className="flex shrink-0 items-center gap-1">
           <input type="checkbox" aria-label="编辑器自动换行" checked={lineWrap} onChange={(event) => {
             const enabled = event.target.checked

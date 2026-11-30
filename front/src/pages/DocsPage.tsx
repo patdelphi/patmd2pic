@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Moon, Sun } from 'lucide-react'
-import { useEditor } from '@/state/EditorContext'
 import { cn } from '@/lib/utils'
 import { AdSlot } from '@/components/ads/AdSlot'
 import { BrandMark } from '@/components/BrandMark'
@@ -261,14 +260,17 @@ function MobileNav({ active }: { active: TocId }) {
 // ── page ──────────────────────────────────────────────────────────────────────
 
 export function DocsPage() {
-  const { state, dispatch } = useEditor()
+  // 文档页只读取主题，不持有编辑器状态或写入锁。
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try { return JSON.parse(localStorage.getItem('md2card_editor_state') ?? '{}').appTheme === 'light' ? 'light' : 'dark' } catch { return 'dark' }
+  })
   const active = useActiveSection()
 
   return (
     <div
       className={cn(
         'min-h-dvh bg-(--background) text-(--foreground)',
-        state.appTheme === 'dark' && 'dark',
+        theme === 'dark' && 'dark',
       )}
     >
       {/* ── sticky header ── */}
@@ -287,13 +289,11 @@ export function DocsPage() {
           </div>
           <button
             type="button"
-            title={state.appTheme === 'dark' ? '切换到亮色模式' : '切换到暗色模式'}
-            onClick={() =>
-              dispatch({ type: 'setAppTheme', payload: state.appTheme === 'dark' ? 'light' : 'dark' })
-            }
+            title={theme === 'dark' ? '切换到亮色模式' : '切换到暗色模式'}
+            onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')}
             className="inline-flex size-8 items-center justify-center rounded-md border border-(--border) bg-(--card-shell)/70 text-(--muted-foreground) transition-colors hover:border-(--accent-ui)/30 hover:bg-(--surface-wash) hover:text-(--foreground)"
           >
-            {state.appTheme === 'dark' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
+            {theme === 'dark' ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
           </button>
         </div>
       </header>
@@ -337,7 +337,7 @@ export function DocsPage() {
             <Section id="start" title="开始使用">
               <BulletCard items={[
                 { title: '登录', body: '输入部署时配置的 20 位授权码。首次打开且没有本地草稿时，编辑器会显示示例文档。' },
-                { title: '编辑', body: '输入 Markdown 或粘贴内容；编辑器底部可开启或关闭自动换行。工具栏的「示例」可重新加载示例，替换已有正文前会确认。' },
+                { title: '编辑', body: '工具栏可打开本地 Markdown 或加载示例；编辑器底部可切换自动换行、展开标题大纲。桌面端可拖动编辑区与预览区之间的分隔条。' },
                 { title: '预览与导出', body: '选择主题和版式，检查预览后下载。预览区支持滚动；内容过长时可使用全文自适应高度或自动分页。' },
               ]} />
             </Section>
@@ -401,7 +401,7 @@ export function DocsPage() {
                 <strong className="font-semibold text-(--foreground)">「横线拆分多卡片」</strong>。
               </p>
               <p className="text-sm leading-relaxed text-(--muted-foreground)">
-                也可开启「按卡片高度自动分页」，表格会按行拆分并在续页重复表头；单行过长时会尝试拆分普通文本。选择「全文自适应高度（单张图片）」可显示为一张自动增高的图片。浏览器画布超限时请降低分辨率或拆分内容。
+                也可开启「按卡片高度自动分页」，表格会按行拆分并在续页重复表头；单行过长时会尝试拆分普通文本。部分长粗体、高亮粗体和普通链接可跨页，复杂格式无法安全拆分时会提示。选择「全文自适应高度（单张图片）」可显示为一张自动增高的图片；画布超限时请降低分辨率或拆分内容。
               </p>
               <div className="app-panel overflow-hidden">
                 <div className="app-panel-titlebar border-b border-(--border) px-4 py-2 text-[11px] font-semibold uppercase tracking-widest text-(--muted-foreground)">
@@ -459,7 +459,13 @@ export function DocsPage() {
                   badge="纯文本"
                   desc="导出原始 Markdown 文件，可在其他编辑器继续编辑或作备份。"
                 />
+                <ExportCard
+                  format="Markdown 图片包"
+                  badge="ZIP"
+                  desc="将普通 Markdown 图片语法中的内嵌 PNG、JPEG、WebP、GIF 保存为文件；网络图片保留链接，复杂图片语法需手动处理。"
+                />
               </div>
+              <p className="text-sm leading-relaxed text-(--muted-foreground)">导出区的「检查导出问题」按选中卡片检查尺寸、图表和图片，点击结果跳到对应卡片。修改内容后需重新检查；A4 PDF 应单独检查导出结果。</p>
             </Section>
 
             {/* ── 图片处理 ── */}
@@ -487,11 +493,13 @@ export function DocsPage() {
                   title: '自动保存',
                   body: '正文和设置保存在当前浏览器；切换设备或清除浏览器数据后无法自动恢复。请定期导出 Markdown 或备份项目。',
                 },
-                { title: '多文档与历史', body: '控制面板可新建、复制、切换和重命名本地文档，并保存和恢复历史版本。' },
-                { title: '项目备份', body: '使用「备份项目」下载正文及设置，使用「导入项目」恢复；导入前会确认。' },
+                { title: '多文档与历史', body: '「文档与备份」可新建、复制、重命名、删除和切换文档。正文空闲五分钟后自动保存历史，也可手动保存；每份文档保留最近五个版本，恢复前可对照正文。' },
+                { title: '项目与工作区备份', body: '「备份项目」仅包含当前文档；「备份全部文档」还包含文档库、历史、样式预设、常用文案和 AI 模板。恢复前会校验并要求确认，配置中的授权码和 API Key 不会主动导出。' },
+                { title: '多标签与恢复', body: '同一时间只有一个标签页可保存；其他标签页可导出当前单项目。关闭持锁页面后刷新接管；浏览器需支持 Web Locks。恢复时需要额外空间保存日志，失败时按提示重试或下载日志。' },
+                { title: '会话恢复', body: '授权失效后可在新标签页重新登录，再返回原页面重试授权，原页面中的编辑内容会保留。' },
                 {
                   title: '重置',
-                  body: '顶栏「重置」按钮会清除所有本地内容和配置，恢复到初始示例状态，此操作不可撤销。',
+                  body: '顶栏「重置」会将当前草稿和设置恢复为初始示例状态；请事先备份需要保留的内容。',
                 },
               ]} />
             </Section>

@@ -1,13 +1,13 @@
 /** 管理本地文档及手动快照，存储失败时保留当前编辑状态。 */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { saveAs } from 'file-saver'
 import { useEditor, useEditorViewBridge, initialEditorState } from '@/state/EditorContext'
 import type { EditorState } from '@/state/EditorContext'
 import { isValidEditorPayload } from '@/state/validateEditorPayload'
-import { initialLibrary, switchDocument, duplicateDocument, addHistory, restoreHistory } from '@/state/documentLibrary'
+import { initialLibrary, switchDocument, duplicateDocument, addHistory, restoreHistory, deleteDocument, addAutomaticHistory } from '@/state/documentLibrary'
 import type { DocumentLibrary, StoredEditor } from '@/state/documentLibrary'
-import { createDraftGuard, writeGuardedDraft } from '@/state/draftGuard'
+import { initializeLibraryGuard, writeGuardedDraft } from '@/state/draftGuard'
 
 const KEY = 'md2card_document_library_v1'
 function readLibrary(state: EditorState): { value: DocumentLibrary; error: boolean } {
@@ -26,9 +26,10 @@ export function DocumentLibraryControls() {
   const { view } = useEditorViewBridge()
   const current = () => ({ ...state, markdown: view?.state.doc.toString() ?? state.markdown })
   const [initial] = useState(() => readLibrary(state))
-  const [libraryGuard] = useState(() => ({ current: (() => { try { return createDraftGuard(localStorage, KEY) } catch { return null } })() }))
+  const [libraryGuard] = useState(() => ({ current: (() => { try { return initializeLibraryGuard(localStorage, KEY) } catch { return null } })() }))
   const [library, setLibrary] = useState(initial.value)
   const [libraryError, setLibraryError] = useState(initial.error)
+  const [historyPreview, setHistoryPreview] = useState<{ docId: string; snapshot: DocumentLibrary['documents'][number]['history'][number] } | null>(null)
   const active = library.documents.find(doc => doc.id === library.activeId)
 
   function save(next: DocumentLibrary, editor?: StoredEditor) {
@@ -48,6 +49,20 @@ export function DocumentLibraryControls() {
       toast.error(error instanceof Error && error.message.includes('其他标签页') ? error.message : '本地存储失败，文档未切换；请导出备份并检查存储空间')
     }
   }
+
+  // 使用最新文档和守卫；五分钟内没有新编辑时生成有限快照。
+  const automaticSnapshot = useRef<() => void>(() => {})
+  useEffect(() => {
+    automaticSnapshot.current = () => {
+      if (libraryError || corruptDraft !== null) return
+      const next = addAutomaticHistory(library, current(), Date.now())
+      if (next !== library) save(next)
+    }
+  })
+  useEffect(() => {
+    const timer = window.setTimeout(() => automaticSnapshot.current(), 5 * 60 * 1000)
+    return () => window.clearTimeout(timer)
+  }, [state.markdown, library.activeId])
 
   function switchTo(id: string) {
     if (id === library.activeId) return
@@ -79,7 +94,7 @@ export function DocumentLibraryControls() {
     <button type="button" className="underline mr-3" onClick={() => {
       const result = readLibrary(state)
       if (result.error) { toast.error('文档库仍无法读取'); return }
-      try { libraryGuard.current = createDraftGuard(localStorage, KEY) } catch { toast.error('文档库仍无法读取'); return }
+      try { libraryGuard.current = initializeLibraryGuard(localStorage, KEY) } catch { toast.error('文档库仍无法读取'); return }
       setLibrary(result.value); setLibraryError(false)
     }}>重新读取</button>
     <button type="button" data-library-reset className="underline" onClick={() => {
@@ -104,17 +119,32 @@ export function DocumentLibraryControls() {
         const name = window.prompt('输入文档名称', active?.name)?.trim()
         if (name) save({ ...library, documents: library.documents.map(doc => doc.id === library.activeId ? { ...doc, name: name.slice(0, 100), editor: current() } : doc) })
       }}>重命名</button>
+      <button type="button" className="underline" disabled={library.documents.length < 2} onClick={() => {
+        if (!window.confirm(`删除文档“${active?.name ?? ''}”及其历史版本？此操作不可撤销。`)) return
+        try { const result = deleteDocument(library); save(result.library, result.editor) }
+        catch (error) { toast.error(error instanceof Error ? error.message : '删除失败') }
+      }}>删除</button>
     </div>
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className="underline" onClick={() => save(addHistory(library, current(), Date.now()))}>保存历史版本</button>
-      <select aria-label="恢复历史版本" value="" onChange={event => {
-        if (!event.target.value || !window.confirm('恢复历史版本会替换当前内容，继续吗？')) return
-        try { const result = restoreHistory(library, Number(event.target.value) - 1, current(), Date.now()); save(result.library, result.editor) }
-        catch { toast.error('历史版本不存在') }
+      <select aria-label="恢复历史版本" value={historyPreview?.docId === library.activeId && active?.history.includes(historyPreview.snapshot) ? String(active.history.indexOf(historyPreview.snapshot) + 1) : ''} onChange={event => {
+        const snapshot = active?.history[Number(event.target.value) - 1]
+        setHistoryPreview(snapshot ? { docId: library.activeId, snapshot } : null)
       }} className="max-w-44 rounded border bg-transparent p-1">
-        <option value="">恢复历史版本</option>
+        <option value="">选择历史版本</option>
         {active?.history.map((item, index) => <option key={`${item.timestamp}-${index}`} value={index + 1}>{new Date(item.timestamp).toLocaleString()}</option>)}
       </select>
     </div>
+    {historyPreview?.docId === library.activeId && active?.history.includes(historyPreview.snapshot) && <div className="space-y-2">
+      <label className="block">当前正文<textarea aria-label="当前正文对照" readOnly value={view?.state.doc.toString() ?? state.markdown} className="mt-1 h-24 w-full resize-y rounded border bg-transparent p-1" /></label>
+      <label className="block">历史正文<textarea aria-label="历史正文对照" readOnly value={historyPreview.snapshot.editor.markdown} className="mt-1 h-24 w-full resize-y rounded border bg-transparent p-1" /></label>
+      <button type="button" className="rounded border px-2 py-1" onClick={() => {
+        const index = active.history.indexOf(historyPreview.snapshot)
+        if (index < 0) { toast.error('历史版本已变化，请重新选择'); return }
+        if (!window.confirm('恢复历史版本会替换当前内容，继续吗？')) return
+        try { const result = restoreHistory(library, index, current(), Date.now()); save(result.library, result.editor); setHistoryPreview(null) }
+        catch { toast.error('历史版本不存在') }
+      }}>恢复选中版本</button>
+    </div>}
   </div>
 }

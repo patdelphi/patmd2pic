@@ -41,6 +41,8 @@ import {
 } from '@/components/ui/select'
 
 import type { ManagedTemplate } from '@/features/ai/types'
+import { createDraftGuard } from '@/state/draftGuard'
+import { toast } from 'sonner'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -77,10 +79,6 @@ function loadTemplates(): { items: ManagedTemplate[]; invalid: boolean } {
   }
 }
 
-function persistTemplates(list: ManagedTemplate[]): void {
-  localStorage.setItem(S.templates, JSON.stringify(list))
-}
-
 const genId = () => Math.random().toString(36).slice(2, 9)
 
 // First non-empty line of a prompt, used as fallback description
@@ -99,6 +97,7 @@ export function AiGenerateDialog() {
 
   // Template state
   const [templates, setTemplates] = useState<ManagedTemplate[]>(getBuiltinTemplates)
+  const templatesGuard = useRef<ReturnType<typeof createDraftGuard> | null>(null)
   const [templatesInvalid, setTemplatesInvalid] = useState(false)
   const [selectedTemplateId, setSelectedTemplateId] = useState(DEFAULT_TEMPLATE_ID)
   const [editTarget, setEditTarget] = useState<ManagedTemplate | null>(null)
@@ -148,6 +147,7 @@ export function AiGenerateDialog() {
     }
 
     const { items: loaded, invalid } = loadTemplates()
+    try { templatesGuard.current = createDraftGuard(localStorage, S.templates) } catch { templatesGuard.current = null }
     setTemplates(loaded)
     setTemplatesInvalid(invalid)
     setDialogView('main')
@@ -216,8 +216,11 @@ export function AiGenerateDialog() {
       ? [...templates, saved]
       : templates.map((t) => (t.id === saved.id ? saved : t))
 
+    try {
+      if (!templatesGuard.current) throw new Error('本地存储不可用')
+      templatesGuard.current.write(JSON.stringify(updated))
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'AI 模板保存失败'); return }
     setTemplates(updated)
-    persistTemplates(updated)
 
     // Keep active template prompt in sync if it was edited
     if (!isNew && saved.id === selectedTemplateId) {
@@ -230,8 +233,11 @@ export function AiGenerateDialog() {
   function deleteTemplate(id: string) {
     if (templatesInvalid) { setError('本地 AI 模板数据无法读取，已保留原数据，请先备份并修复'); setDialogView('main'); return }
     const updated = templates.filter((t) => t.id !== id)
+    try {
+      if (!templatesGuard.current) throw new Error('本地存储不可用')
+      templatesGuard.current.write(JSON.stringify(updated))
+    } catch (error) { toast.error(error instanceof Error ? error.message : 'AI 模板保存失败'); return }
     setTemplates(updated)
-    persistTemplates(updated)
     if (id === selectedTemplateId && updated.length > 0) {
       selectTemplate(updated[0]!)
     }

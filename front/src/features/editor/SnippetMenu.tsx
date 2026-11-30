@@ -5,17 +5,21 @@ import { appendToDoc } from '@/features/editor/markdownInsert'
 import { SNIPPETS, type Snippet } from '@/features/editor/snippets'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { createDraftGuard } from '@/state/draftGuard'
+import { toast } from 'sonner'
 
 const STORAGE_KEY = 'md2card_snippets'
 
-function loadSnippets(): Snippet[] {
+function loadSnippets(): { items: Snippet[]; invalid: boolean } {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) return JSON.parse(raw) as Snippet[]
+    if (!raw) return { items: SNIPPETS, invalid: false }
+    const value: unknown = JSON.parse(raw)
+    if (!Array.isArray(value) || value.some(item => !item || typeof item.id !== 'string' || typeof item.label !== 'string' || typeof item.content !== 'string')) throw new Error('invalid')
+    return { items: value as Snippet[], invalid: false }
   } catch {
-    return SNIPPETS
+    return { items: SNIPPETS, invalid: true }
   }
-  return SNIPPETS
 }
 
 type EditTarget = { type: 'new' } | { type: 'edit'; snippet: Snippet }
@@ -27,12 +31,23 @@ export function SnippetMenu() {
   const [editTarget, setEditTarget] = useState<EditTarget | null>(null)
   const [formLabel, setFormLabel] = useState('')
   const [formContent, setFormContent] = useState('')
-  const [snippets, setSnippets] = useState<Snippet[]>(loadSnippets)
+  const [initial] = useState(loadSnippets)
+  const [snippets, setSnippets] = useState<Snippet[]>(initial.items)
+  const [guard] = useState(() => { try { return createDraftGuard(localStorage, STORAGE_KEY) } catch { return null } })
   const wrapperRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(snippets))
-  }, [snippets])
+  function saveSnippets(next: Snippet[]): boolean {
+    try {
+      if (initial.invalid) throw new Error('常用文案数据无法读取，请先备份浏览器数据')
+      if (!guard) throw new Error('本地存储不可用')
+      guard.write(JSON.stringify(next))
+      setSnippets(next)
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error && (error.message.includes('其他标签页') || error.message.includes('工作区正在恢复') || initial.invalid) ? error.message : '文案保存失败，请检查本地存储')
+      return false
+    }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -73,16 +88,16 @@ export function SnippetMenu() {
     const content = formContent.trim()
     if (!label || !content) return
     if (editTarget?.type === 'new') {
-      setSnippets(prev => [...prev, { id: `user-${crypto.randomUUID()}`, label, content }])
+      if (!saveSnippets([...snippets, { id: `user-${crypto.randomUUID()}`, label, content }])) return
     } else if (editTarget?.type === 'edit') {
       const id = editTarget.snippet.id
-      setSnippets(prev => prev.map(s => s.id === id ? { ...s, label, content } : s))
+      if (!saveSnippets(snippets.map(s => s.id === id ? { ...s, label, content } : s))) return
     }
     setEditTarget(null)
   }
 
   const handleDelete = (id: string) => {
-    setSnippets(prev => prev.filter(s => s.id !== id))
+    saveSnippets(snippets.filter(s => s.id !== id))
   }
 
   return (
