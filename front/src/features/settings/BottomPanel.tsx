@@ -1,3 +1,4 @@
+// 设置面板：管理卡片外观、分页和导出操作。
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, Download, FileText, ImageIcon, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
@@ -6,8 +7,8 @@ import JSZip from 'jszip'
 import { cn } from '@/lib/utils'
 import { useEditor, useEditorViewBridge } from '@/state/EditorContext'
 import { CARD_THEMES, getCardTheme } from '@/themes/cardThemes'
-import { BACKGROUND_PRESETS } from '@/themes/backgroundPresets'
-import { LIGHT_OVERLAYS } from '@/themes/lightOverlays'
+import { BACKGROUND_PRESETS, getBackgroundPreset } from '@/themes/backgroundPresets'
+import { LIGHT_OVERLAYS, getLightOverlay } from '@/themes/lightOverlays'
 import { FONT_PRESETS } from '@/themes/fontPresets'
 import { splitMarkdown } from '@/features/preview/splitMarkdown'
 import { sameMarkdownContent } from '@/features/preview/sameMarkdownContent'
@@ -251,6 +252,16 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
         state.splitMode,
         theme.cardClassName,
         state.splitWideTables ? state.cardWidth : undefined,
+        {
+          backgroundStyle: getBackgroundPreset(state.backgroundId).canvasStyle,
+          overlay: getLightOverlay(state.overlayId),
+          headerText: state.headerText,
+          footerText: state.footerText,
+          logo: state.logo,
+          watermark: state.watermark,
+          showPageNumbers: state.showPageNumbers,
+          pageNumberColor: state.pageNumberColor,
+        },
       )
     })
   }
