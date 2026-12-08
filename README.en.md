@@ -21,7 +21,8 @@ Write Markdown → Pick a theme → Export PNG / PDF / SVG
 - **Live preview** — Editor and card preview render in sync; what you see is what you get
 - **Multiple themes** — 15+ carefully designed color schemes with fine-grained control over fonts, colors, backgrounds, and overlays
 - **Multi-card pagination** — Use `===` on its own line to split one Markdown document into multiple cards; batch export as ZIP
-- **Multiple export formats** — PNG (1×/2×/3× hi-res), SVG, card PDF, A4 document PDF, raw Markdown
+- **Multiple export formats** — PNG (1×/2×/3× hi-res), SVG, card PDF, A4 image PDF, editable-text A4 PDF, PNG ZIP, long PNG, Markdown, and Markdown+image ZIP
+- **A4 PDF export** — The image-based PDF downloads directly. The editable-text PDF opens the browser print dialog; choose “Save as PDF” and enable “Background graphics” to preserve theme backgrounds.
 - **AI-assisted generation** — Works with OpenAI, Claude, Doubao, Qwen, and more; generate structured card content from a single prompt
 
   ![AI generation](docs/screenshots/ai-generate.png)
