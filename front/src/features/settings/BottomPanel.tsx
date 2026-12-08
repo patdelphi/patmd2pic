@@ -1,4 +1,4 @@
-// 设置面板：管理卡片外观、分页和导出操作。
+﻿// 设置面板：管理卡片外观、分页和导出操作。
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, Download, FileText, ImageIcon, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
@@ -261,6 +261,40 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
           watermark: state.watermark,
           showPageNumbers: state.showPageNumbers,
           pageNumberColor: state.pageNumberColor,
+        },
+      )
+    })
+  }
+
+  // 将当前编辑器内容和页面选项交给浏览器打印成文字 PDF。
+  const handlePrintA4TextPdf = () => {
+    void runExport(async () => {
+      if (!state.markdown.trim()) throw new Error('没有可导出的内容')
+      const theme = getCardTheme(state.cardThemeId)
+      const { printMarkdownA4TextPdf } = await import('@/export/exportA4TextPdf')
+      await printMarkdownA4TextPdf(
+        state.markdown,
+        theme.variables as Record<string, string>,
+        {
+          fgColor: state.fgColor,
+          headingColor: state.headingColor,
+          accentColor: state.accentColor,
+          fontFamily: state.fontFamily,
+          fontScale: state.fontScale,
+        },
+        theme.cardClassName,
+        {
+          backgroundStyle: getBackgroundPreset(state.backgroundId).canvasStyle,
+          overlay: getLightOverlay(state.overlayId),
+          headerText: state.headerText,
+          footerText: state.footerText,
+          showPageNumbers: state.showPageNumbers,
+          pageNumberColor: state.pageNumberColor,
+          logo: state.logo,
+          watermark: state.watermark,
+          manualBreaks: state.splitMode,
+          splitWideTableWidth: state.splitWideTables ? state.cardWidth : undefined,
+          title: `${fileBaseName}-a4`,
         },
       )
     })
@@ -593,8 +627,20 @@ export function BottomPanel({ cardRefs, autoPagination, setAutoPagination, split
             disabled={busyCount > 0}
             onClick={handleDownloadA4Pdf}>
             <FileText className="size-4" />
-            A4 文档 PDF
+            A4 文档 PDF（图片）
           </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full justify-start gap-2"
+            disabled={busyCount > 0}
+            onClick={handlePrintA4TextPdf}>
+            <FileText className="size-4" />
+            A4 文档 PDF（可编辑文字）
+          </Button>
+          <p className="text-xs text-(--muted-foreground)">
+            浏览器打印时选择「另存为 PDF」并开启「背景图形」；渐变和纹理在正文区域逐页重复，光影、Logo 和水印按页面设置绘制。
+          </p>
           <Button
             type="button"
             variant="secondary"

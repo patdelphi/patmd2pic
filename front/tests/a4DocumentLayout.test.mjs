@@ -28,3 +28,8 @@ test('分页恰好落在表头末端时续页重复表头', () => {
   assert.equal(pages[1].top,100)
   assert.equal(pages[1].header,table)
 })
+
+test('略高于正文页容量的内容块跨页排版而不拒绝导出', () => {
+  const pages = paginateA4Document(1800, 1000, [{ top: 0, bottom: 1100 }], [])
+  assert.deepEqual(pages.map(({ top, bottom }) => [top, bottom]), [[0, 1000], [1000, 1800]])
+})

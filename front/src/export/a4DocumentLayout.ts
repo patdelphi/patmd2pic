@@ -19,8 +19,13 @@ export function paginateA4Document<T extends A4TableHeader>(
     while (bottom < height) {
       const crossing = intervals.filter(item => item.top < bottom && item.bottom > bottom)
       if (!crossing.length) break
-      const next = Math.min(...crossing.map(item => Math.floor(item.top)))
-      if (next <= top) throw new Error('内容块超过 A4 页面可用高度，请拆分内容后重试')
+      // 普通内容尽量整块移到下一页；高于单页容量的块必须允许跨页，避免整份导出失败。
+      const safeCuts = crossing
+        .filter(item => item.bottom - item.top <= capacity)
+        .map(item => Math.floor(item.top))
+        .filter(cut => cut > top)
+      if (!safeCuts.length) break
+      const next = Math.min(...safeCuts)
       bottom = next
     }
     pages.push({ top, bottom, header })

@@ -10,6 +10,7 @@ import { prepareExportAssets } from './prepareExportAssets'
 import { captureCardPages } from './captureCardPages'
 import { validateCaptureSize } from './validateCaptureSize'
 import { paginateA4Document } from './a4DocumentLayout'
+import { prepareA4CodeBlocks } from './prepareA4CodeBlocks'
 import { pruneA4Offscreen } from './pruneA4Offscreen'
 import type { CSSProperties } from 'react'
 import type { LightOverlayPreset } from '@/themes/lightOverlays'
@@ -209,8 +210,7 @@ export async function exportMarkdownToA4Pdf(
   })
   await prepareExportAssets(paper)
 
-  const fullHeight = container.scrollHeight
-  if (fullHeight === 0) {
+  if (container.scrollHeight === 0) {
     throw new Error('文档渲染失败，内容高度为 0')
   }
   // 每次仅捕获一页，避免长文触发单张画布高度上限。
@@ -255,6 +255,19 @@ export async function exportMarkdownToA4Pdf(
   const bottomPadding = Math.max(DOC_PADDING, footerText ? Math.ceil(paperRect.bottom - footerText.getBoundingClientRect().top + 14) : 0, pageNumber ? Math.ceil(paperRect.bottom - pageNumber.getBoundingClientRect().top + 14) : 0, bottomLogo, markSize && mark?.position.startsWith('bottom-') ? Math.ceil(markHeight + 22) : 0)
   const contentHeight = A4_H - topPadding - bottomPadding
   if (contentHeight <= 0) throw new Error('页眉、页脚或标志过大，无法排版 A4 正文')
+
+  // 页边距会压缩正文区；高图按可用高度等比缩小，代码块改按文本行分页。
+  const mediaMaxHeight = Math.max(1, contentHeight - 32)
+  for (const media of container.querySelectorAll<HTMLImageElement | SVGSVGElement>('img, svg')) {
+    if (media.getBoundingClientRect().height <= mediaMaxHeight) continue
+    media.style.setProperty('height', 'auto', 'important')
+    media.style.setProperty('width', 'auto', 'important')
+    media.style.setProperty('max-height', `${mediaMaxHeight}px`, 'important')
+    media.style.setProperty('max-width', '100%', 'important')
+    if (media instanceof HTMLImageElement) media.style.setProperty('object-fit', 'contain', 'important')
+  }
+  prepareA4CodeBlocks(container)
+  const fullHeight = container.scrollHeight
   const intervals: { top: number; bottom: number }[] = []
   const tables = Array.from(container.querySelectorAll('table')).flatMap(table => {
     const head = table.querySelector('thead')
@@ -277,7 +290,7 @@ export async function exportMarkdownToA4Pdf(
       left: tableRect.left - rootRect.left, scale,
     }]
   })
-  const atomic = 'img, pre, thead, svg, [data-diagram-state]'
+  const atomic = 'img, thead, svg, [data-diagram-state="ready"]'
   for (const el of container.querySelectorAll(atomic)) {
     if (el.parentElement?.closest(atomic)) continue
     const rect = el.getBoundingClientRect()

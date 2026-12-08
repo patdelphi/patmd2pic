@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A4 长文档导出测试</title>
+    <link rel="stylesheet" href="/src/index.css" />
+    <style>
+      body { padding: 20px; background: #f1f5f9; font-family: sans-serif; }
+      #result { white-space: pre-wrap; overflow-wrap: anywhere; }
+      #pdf-preview { display: none; width: 794px; height: 1123px; margin: 20px auto; border: 1px solid #94a3b8; }
+      #pdf-preview[data-ready="true"] { display: block; }
+    </style>
+  </head>
+  <body>
+    <h1>A4 长文档导出测试</h1>
+    <p id="selected-file">正在从本机只读端点读取之前提供的 Markdown…</p>
+    <button id="export-long" type="button" disabled>按当前页面选项导出 2× A4 图片 PDF</button>
+    <pre id="result" aria-live="polite">等待测试…</pre>
+    <a id="download-result" hidden>下载测试 PDF</a>
+    <iframe id="pdf-preview" title="长文档 PDF 预览"></iframe>
+    <script type="module" src="./a4LongDocumentHarness.ts"></script>
+  </body>
+</html>
